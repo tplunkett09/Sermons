@@ -34,11 +34,12 @@ button{cursor:pointer}
 h1,h2,h3{font-family:"Crimson Pro",Georgia,serif;line-height:1.1;margin:0}
 .top{background:var(--band);color:var(--bandink);padding:var(--st) calc(16px + var(--sr)) 0 calc(16px + var(--sl))}
 .wrap{max-width:1240px;margin:0 auto}
-.bar{display:flex;align-items:center;gap:10px;min-height:44px;padding-top:6px}
+.bar{display:flex;align-items:center;gap:8px;min-height:44px;padding-top:6px;flex-wrap:wrap}
+.bar .btns{display:flex;gap:8px;margin-left:auto;flex-shrink:0}
 .brand{font-family:"Crimson Pro",Georgia,serif;font-weight:700;font-size:22px;letter-spacing:.2px}
 #count{color:var(--bandmute);font-size:14px}
 .sp{flex:1}
-.ghost{background:transparent;border:1px solid rgba(255,255,255,.28);color:var(--bandink);border-radius:10px;padding:8px 12px;min-height:40px;font-size:14px}
+.ghost{background:transparent;border:1px solid rgba(255,255,255,.28);color:var(--bandink);border-radius:10px;padding:8px 12px;min-height:40px;font-size:14px;white-space:nowrap}
 .ghost:hover{background:rgba(255,255,255,.1)}
 .hero{padding:18px 0 4px}
 .hero h1{font-size:clamp(32px,5vw,46px);font-weight:700;color:#fff}
@@ -149,14 +150,14 @@ body:not(.gated) #gate{display:none}
  .hero h1{font-size:32px}
  .hero p{font-size:15px}
 }
-@media(max-width:520px){.searchrow{flex-wrap:wrap}.top .primary{width:100%;min-height:46px}.brand{font-size:19px}.hero{padding-top:10px}}
+@media(max-width:520px){.ghost{padding:6px 10px;font-size:13px}.bar .long{display:none}#count{display:none}.searchrow{flex-wrap:wrap}.top .primary{width:100%;min-height:46px}.brand{font-size:19px}.hero{padding-top:10px}}
 @media(prefers-reduced-motion:reduce){#reader{transition:none}}
 </style>
 </head>
 <body class="gated">
 <header class="top">
  <div class="wrap">
-  <div class="bar"><span class="brand">Sermon &amp; Notes Library</span><span id="count"></span><span class="sp"></span><button class="ghost" id="bk" type="button">Backup &amp; import</button><button class="ghost" id="acct" type="button" aria-label="Account">Account</button></div>
+  <div class="bar"><span class="brand">Sermon &amp; Notes Library</span><span id="count"></span><span class="btns"><button class="ghost" id="bk" type="button">Backup<span class="long"> &amp; import</span></button><button class="ghost" id="acct" type="button">Account</button></span></div>
   <div class="hero"><h1>Every sermon and note, one search away</h1><p>Search any word, a topic, or a passage like <em>Genesis 27</em> or <em>John 3:16</em>. Scripture you write in an entry is found automatically.</p></div>
   <div class="searchrow">
    <div class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3b1a52" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search a word, topic, or passage" aria-label="Search the library"></div>
@@ -186,6 +187,6 @@ body:not(.gated) #gate{display:none}
 <div id="toast" role="status"></div>
 <script src="config.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
