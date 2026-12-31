@@ -392,7 +392,7 @@ async function saveEntry(){
  const doc={type:f.type==='note'?'note':'sermon',title:f.title.trim().slice(0,300),date:f.date||'',speaker:f.speaker.trim().slice(0,200),passages:f.passages.trim().slice(0,500),tags:splitTags(f.tags),preached:cleanPreached(f.preached),body:f.body,...(prev?.fileCreated?{fileCreated:prev.fileCreated}:{}),...(prev?.fileModified?{fileModified:prev.fileModified}:{}),created:prev?.created||now,updated:now};
  if(f.body.length>400000){toast('This text is too long to save as one entry. Try splitting it into two parts.');return}
  const b=F('f-save');b.disabled=true;b.textContent='Saving…';
- try{await putDoc(id,doc,true);clearDraft();S.editing=null;fillFilters();renderList();openEntry(id,true);if(edFromEntry&&lv>0){edFromEntry=false;skipPop=true;history.back()}toast('Saved')}
+ try{await putDoc(id,doc,true);clearDraft();S.editing=null;setTimeout(maybeApplyPending,1200);fillFilters();renderList();openEntry(id,true);if(edFromEntry&&lv>0){edFromEntry=false;skipPop=true;history.back()}toast('Saved')}
  catch(err){b.disabled=false;b.textContent='Save';toast(friendly(err)+' Your draft is kept on this device.')}
 }
 function confirmDelete(e){
@@ -743,7 +743,7 @@ function showDraftBar(d){
 
 /* ---------- connection and sign-in screens ---------- */
 function decodeRole(key){try{const p=key.split('.')[1];return JSON.parse(atob(p.replace(/-/g,'+').replace(/_/g,'/'))).role||''}catch(e){return''}}
-function gate(build){document.body.classList.add('gated');const g=$('#gate');g.textContent='';build(g)}
+function gate(build){document.body.classList.add('gated');const g=$('#gate');g.textContent='';build(g);hideSplash()}
 function field(form,id,label,type,attrs){const l=el('label',null,label);l.htmlFor=id;const i=el('input');i.id=id;i.type=type;Object.assign(i,attrs||{});form.append(l,i);return i}
 function showConnect(){
  gate(g=>{
@@ -808,7 +808,7 @@ function askNewPassword(fromLink){
 }
 let lv=0,skipPop=false,edFromEntry=false;
 function pushLevel(){try{history.pushState({sl:Date.now()},'');lv++}catch(e){}}
-function leaveEditor(){const id=S.editing&&S.editing.id;S.editing=null;if(id&&byId(id)&&!isWide())openEntry(id,true);else if(id&&byId(id))openEntry(id,true);else{S.openId=null;placeholder();setReading(false)}}
+function leaveEditor(){setTimeout(maybeApplyPending,0);const id=S.editing&&S.editing.id;S.editing=null;if(id&&byId(id)&&!isWide())openEntry(id,true);else if(id&&byId(id))openEntry(id,true);else{S.openId=null;placeholder();setReading(false)}}
 function goUp(){
  if($('#modal')){closeModal();return true}
  if(S.editing){leaveEditor();return true}
@@ -826,7 +826,7 @@ function enterApp(){
  S.loaded=false;renderList();
  const wantUp=/[?&]view=up/.test(location.search);if(wantUp){try{history.replaceState(history.state,'',location.pathname+location.hash)}catch(e){}}
  refreshPush();
- load().then(()=>{if(wantUp)setView('up');if(S.openId&&byId(S.openId))openEntry(S.openId)}).catch(err=>{S.loadErr=true;renderList();toast(friendly(err))});
+ load().then(()=>{if(wantUp)setView('up');if(S.openId&&byId(S.openId))openEntry(S.openId);hideSplash()}).catch(err=>{S.loadErr=true;renderList();hideSplash();toast(friendly(err))});
 }
 
 /* ---------- events ---------- */
@@ -858,15 +858,41 @@ document.addEventListener('keydown',e=>{
 matchMedia('(min-width:960px)').addEventListener?.('change',()=>{setReading(!!(S.openId||S.editing))});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&user&&!S.editing&&Date.now()-lastLoad>60000)reload()});
 
-/* ---------- updates: the Home Screen app keeps an old copy, so check for a newer one ---------- */
-const APP_VERSION=8;
-async function checkUpdate(){
- try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const v=+j.v||0;
-  if(v>APP_VERSION){if(S.editing)return;const k='sl-upd-'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?u='+v)}}catch(e){}
+/* ---------- updates: the Home Screen app keeps an old copy, so check for a newer one and load it ---------- */
+const APP_VERSION=9;
+let pendingUpdate=0,updT=0;
+function showSplash(msg){let sp=$('#splash');if(!sp){sp=el('div');sp.id='splash';const i=el('div','sp-in'),im=el('img');im.src='icon-192.png';im.alt='';const d=el('div','sp-dots');d.append(el('span'),el('span'),el('span'));const m=el('div','sp-msg');m.id='splash-msg';i.append(im,el('div','sp-name','Sermons'),d,m);sp.append(i);document.body.append(sp)}
+ sp.classList.remove('hide');const m=$('#splash-msg');if(m)m.textContent=msg||''}
+function hideSplash(){const sp=$('#splash');if(sp&&!sp.classList.contains('hide')){sp.classList.add('hide');setTimeout(()=>{if(sp.classList.contains('hide'))sp.remove()},450)}}
+setTimeout(hideSplash,20000);
+function saveDraftNow(){try{if(S.editing&&F('ed'))localStorage.setItem('sl-draft',JSON.stringify({...readForm(),id:S.editing?.id||null,ts:Date.now()}))}catch(e){}}
+function applyUpdate(v){
+ const k='sl-upd-'+v,n=+(sessionStorage.getItem(k)||0);
+ if(n>=2){showUpdBar(v,true);return} // tried twice already this session; let him tap instead of looping
+ sessionStorage.setItem(k,String(n+1));
+ saveDraftNow();showSplash('Updating to version '+v+'…');
+ Promise.all([fetch('./?u='+v,{cache:'reload'}),fetch('version.json?t='+Date.now(),{cache:'reload'})]).catch(()=>{}).finally(()=>location.replace(location.pathname+'?u='+v+'&t='+Date.now()+location.hash));
+}
+function showUpdBar(v,stuck){
+ const bar=$('#updbar');if(!bar)return;bar.textContent='';
+ const b=el('div','banner');b.style.cssText='position:fixed;left:12px;right:12px;top:calc(10px + var(--st));z-index:55;margin:0;box-shadow:0 6px 24px rgba(0,0,0,.2)';
+ b.append(el('span',null,stuck?'Version '+v+' is out, but your phone kept the old copy.':'Version '+v+' is ready. It loads as soon as you save or cancel this entry.'),el('span','sp'));
+ if(stuck)b.append(btn('Update now','main',()=>{sessionStorage.removeItem('sl-upd-'+v);applyUpdate(v)}));
+ bar.append(b);
+}
+function maybeApplyPending(){if(pendingUpdate&&!S.editing){const v=pendingUpdate;pendingUpdate=0;$('#updbar').textContent='';setTimeout(()=>applyUpdate(v),600)}}
+async function checkUpdate(manual){
+ try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('http '+r.status);const j=await r.json();const v=+j.v||0;
+  if(v>APP_VERSION){if(S.editing){pendingUpdate=v;showUpdBar(v,false);return}if(manual)sessionStorage.removeItem('sl-upd-'+v);applyUpdate(v);return}
+  if(manual)toast('You have the newest version ('+APP_VERSION+').')}
+ catch(e){if(manual)toast('Couldn’t check for updates. Check your connection.')}
 }
 if(/[?&]u=/.test(location.search)){try{history.replaceState(history.state,'',location.pathname+location.hash)}catch(e){}}
+{const vb=$('#ver');if(vb){vb.textContent='Version '+APP_VERSION+' · Check for updates';vb.onclick=()=>checkUpdate(true)}}
 checkUpdate();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
+window.addEventListener('pageshow',e=>{if(e.persisted)checkUpdate()});
+setInterval(()=>{if(document.visibilityState==='visible')checkUpdate()},5*60*1000);
 
 /* ---------- start ---------- */
 let entered=false;

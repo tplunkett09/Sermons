@@ -162,6 +162,22 @@ body:not(.gated) #gate{display:none}
 .sform textarea{min-height:90px;font-family:Inter,system-ui,sans-serif;font-size:16px}
 .sform input,.sform select,.sform textarea{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .sform .chips{margin-top:8px}
+/* loading screen and version line */
+#splash{position:fixed;inset:0;z-index:100;background:#3b1a52;color:#f6f0fb;display:flex;align-items:center;justify-content:center;padding:var(--st) 20px var(--sb);transition:opacity .35s ease}
+#splash.hide{opacity:0;pointer-events:none}
+#splash .sp-in{text-align:center}
+#splash img{width:88px;height:88px;border-radius:20px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#splash .sp-name{font-family:"Crimson Pro",Georgia,serif;font-size:32px;font-weight:700;margin-top:14px}
+#splash .sp-dots{display:flex;gap:8px;justify-content:center;margin:18px 0 10px}
+#splash .sp-dots span{width:9px;height:9px;border-radius:50%;background:#f1c062;animation:spd 1.2s infinite ease-in-out}
+#splash .sp-dots span:nth-child(2){animation-delay:.15s}#splash .sp-dots span:nth-child(3){animation-delay:.3s}
+@keyframes spd{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
+#splash .sp-msg{font-size:15px;color:#cdb9df;min-height:22px}
+#splash button{margin-top:14px;background:#f1c062;color:#2a1c00;border:0;border-radius:12px;padding:10px 18px;font-weight:600;min-height:44px}
+#ver{display:block;margin:0 auto;padding:8px 16px calc(18px + var(--sb));text-align:center;font-size:13px;color:var(--mute);background:none;border:0}
+#ver:hover{color:var(--ink)}
+#updbar:empty{display:none}
+@media(prefers-reduced-motion:reduce){#splash .sp-dots span{animation:none;opacity:.8}#splash{transition:none}}
 @media(max-width:959px){
  #reader{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;-webkit-overflow-scrolling:touch;padding:calc(12px + var(--st)) calc(16px + var(--sr)) calc(40px + var(--sb)) calc(16px + var(--sl));transform:translateX(102%);transition:transform .22s ease;visibility:hidden}
  body.reading #reader{transform:none;visibility:visible}
@@ -175,6 +191,8 @@ body:not(.gated) #gate{display:none}
 </style>
 </head>
 <body class="gated">
+<div id="splash" role="status" aria-live="polite"><div class="sp-in"><img src="icon-192.png" alt=""><div class="sp-name">Sermons</div><div class="sp-dots" aria-hidden="true"><span></span><span></span><span></span></div><div class="sp-msg" id="splash-msg">Opening your library…</div></div></div>
+<script>setTimeout(function(){var s=document.getElementById('splash');if(!s||s.classList.contains('hide'))return;var m=document.getElementById('splash-msg');if(m)m.textContent='This is taking longer than usual.';if(!s.querySelector('button')){var b=document.createElement('button');b.type='button';b.textContent='Try again';b.onclick=function(){location.reload()};s.querySelector('.sp-in').appendChild(b)}},15000)</script>
 <header class="top">
  <div class="wrap">
   <div class="bar"><span class="brand">Sermon &amp; Notes Library</span><span id="count"></span><span class="btns"><button class="ghost" id="bk" type="button">Backup<span class="long"> &amp; import</span></button><button class="ghost" id="acct" type="button">Account</button></span></div>
@@ -206,9 +224,11 @@ body:not(.gated) #gate{display:none}
  <section id="idx" class="idx" hidden></section>
  <aside id="reader" aria-live="polite" tabindex="-1"><div class="placeholder"><h2>Pick an entry to read</h2><p>Or start a new sermon or note with the New entry button.</p></div></aside>
 </main>
+<div id="updbar"></div>
+<button type="button" id="ver">Version</button>
 <div id="toast" role="status"></div>
 <script src="config.js?v=5"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
