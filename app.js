@@ -633,6 +633,10 @@ function showSignIn(msg){
    if(error){err.textContent=/invalid/i.test(error.message)?'That email and password don’t match. Try again.':friendly(error);return}
   };
   g.append(f);
+  const fb=btn('Forgot password?','',async()=>{err.textContent='';const email=em.value.trim();if(!email){err.textContent='Type your email above first, then tap Forgot password.';return}
+   fb.disabled=true;const{error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});fb.disabled=false;
+   err.textContent=error?friendly(error):'If that email has a login, a reset link is on its way. Open it on this phone, then choose a new password.'});
+  fb.style.cssText='margin-top:12px;width:100%';g.append(fb);
   const d=el('details');d.append(el('summary',null,'Connected to the wrong project?'));const r=btn('Change the connection','',()=>{try{localStorage.removeItem(CFG_KEY)}catch(e){}location.reload()});r.style.marginTop='8px';d.append(r);g.append(d);
  });
 }
@@ -640,9 +644,24 @@ function openAccount(){
  modal(box=>{box.append(el('h2',null,'Account'),el('p',null,'Signed in as '+(user?.email||'you')+'.'));
   const a=el('div','acts');
   a.append(btn('Refresh library','',()=>{closeModal();reload().then(()=>toast('Up to date'))}));
+  a.append(btn('Change password','',()=>{closeModal();askNewPassword(false)}));
   a.append(btn('Sign out','danger',async()=>{closeModal();await sb.auth.signOut()}));
   a.append(btn('Close','',closeModal));box.append(a);
   box.append(el('p','hint','On iPhone, open this page in Safari, tap Share, then Add to Home Screen, and it opens full screen like an app.'));
+ });
+}
+function askNewPassword(fromLink){
+ modal(box=>{box.append(el('h2',null,fromLink?'Choose a new password':'Change password'),el('p',null,'Use at least 8 characters.'));
+  const f=el('form');f.noValidate=true;
+  const p1=field(f,'np1','New password','password',{autocomplete:'new-password'});
+  const p2=field(f,'np2','Type it again','password',{autocomplete:'new-password'});
+  [p1,p2].forEach(i=>i.style.cssText='width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)');
+  const err=el('p','hint');err.style.color='var(--bad)';
+  const a=el('div','acts');const ok=el('button','btn main','Save new password');ok.type='submit';a.append(ok,btn('Cancel','',closeModal));f.append(err,a);
+  f.onsubmit=async ev=>{ev.preventDefault();if(p1.value.length<8){err.textContent='Use at least 8 characters.';return}if(p1.value!==p2.value){err.textContent='The two passwords don’t match.';return}
+   ok.disabled=true;ok.textContent='Saving…';const{error}=await sb.auth.updateUser({password:p1.value});ok.disabled=false;ok.textContent='Save new password';
+   if(error){err.textContent=friendly(error);return}closeModal();toast('Your new password is saved. Use it next time you sign in.')};
+  box.append(f);setTimeout(()=>p1.focus(),50);
  });
 }
 function enterApp(){
@@ -689,9 +708,10 @@ function boot(){
  CFG=readCfg();
  if(!CFG){showConnect();return}
  if(!window.supabase?.createClient){gate(g=>g.append(el('h2',null,'Can’t load right now'),el('p',null,'The app needs an internet connection to open. Check your connection and try again.')));return}
- sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'sl-auth'}});
+ sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit',storageKey:'sl-auth'}});
  sb.auth.onAuthStateChange((ev,session)=>{
   user=session?.user||null;
+  if(ev==='PASSWORD_RECOVERY'&&session)setTimeout(()=>askNewPassword(true),700);
   if(user&&!entered){entered=true;setTimeout(enterApp,0)}
   else if(!user){entered=false;S.entries=[];S.loaded=false;S.openId=null;S.editing=null;showSignIn(ev==='SIGNED_OUT'?'You’re signed out.':'')}
  });
