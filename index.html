@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sermon &amp; Notes Library</title>
+<meta name="description" content="A private, searchable library of sermons and study notes.">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#3b1a52">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sermons">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,400;0,600;0,700;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#16131b);--ink:light-dark(#1f1b24,#ede9f3);--mute:light-dark(#625b6b,#aaa2b5);
+--line:light-dark(#e7e2ed,#2f2938);--card:light-dark(#f8f6fb,#1f1a26);--hover:light-dark(#f1ecf7,#272030);
+--band:light-dark(#3b1a52,#29123b);--bandink:#f6f0fb;--bandmute:#cdb9df;
+--acc:light-dark(#6a37a1,#c9a8f0);--accbg:light-dark(#efe6f8,#2f2340);
+--gold:light-dark(#8a5600,#f1c062);--goldbg:light-dark(#fff2d3,#3a2c12);--mark:light-dark(#ffe68a,#5f4b10);
+--bad:light-dark(#b42318,#ff8a80);
+--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;background:var(--band)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip;min-height:100vh;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+h1,h2,h3{font-family:"Crimson Pro",Georgia,serif;line-height:1.1;margin:0}
+.top{background:var(--band);color:var(--bandink);padding:var(--st) calc(16px + var(--sr)) 0 calc(16px + var(--sl))}
+.wrap{max-width:1240px;margin:0 auto}
+.bar{display:flex;align-items:center;gap:10px;min-height:44px;padding-top:6px}
+.brand{font-family:"Crimson Pro",Georgia,serif;font-weight:700;font-size:22px;letter-spacing:.2px}
+#count{color:var(--bandmute);font-size:14px}
+.sp{flex:1}
+.ghost{background:transparent;border:1px solid rgba(255,255,255,.28);color:var(--bandink);border-radius:10px;padding:8px 12px;min-height:40px;font-size:14px}
+.ghost:hover{background:rgba(255,255,255,.1)}
+.hero{padding:18px 0 4px}
+.hero h1{font-size:clamp(32px,5vw,46px);font-weight:700;color:#fff}
+.hero p{margin:6px 0 0;color:var(--bandmute);max-width:62ch}
+.searchrow{display:flex;gap:10px;padding:16px 0 10px}
+.search{flex:1;position:relative}
+.search svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:.6}
+#q{width:100%;font-size:17px;padding:13px 14px 13px 44px;border-radius:12px;border:0;background:#fff;color:#1f1b24;min-height:50px;-webkit-appearance:none;appearance:none}
+#q::placeholder{color:#7a7282}
+.primary{background:var(--gold);color:light-dark(#fff,#241a05);border:0;border-radius:12px;padding:0 18px;font-weight:600;min-height:50px;white-space:nowrap}
+.top .primary{background:#f1c062;color:#2a1c00}
+#qhint{font-size:14px;color:var(--bandmute);min-height:22px;padding-bottom:6px}
+#qhint button{background:none;border:0;color:#fff;text-decoration:underline;padding:0 4px;font-size:14px}
+.tabs{display:flex;gap:4px}
+.tabs button{background:transparent;border:0;color:var(--bandmute);padding:12px 14px;border-radius:10px 10px 0 0;font-weight:500;min-height:44px}
+.tabs button.on{background:var(--bg);color:var(--ink)}
+main{max-width:1240px;margin:0 auto;padding:0 calc(16px + var(--sr)) calc(60px + var(--sb)) calc(16px + var(--sl));display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+@media(min-width:960px){main{grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:28px}#reader{position:sticky;top:0;max-height:100vh;overflow:auto;border-left:1px solid var(--line);padding-left:28px}}
+.filters{display:flex;flex-wrap:wrap;gap:8px;padding:16px 0 8px;align-items:center}
+.seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{border:0;background:transparent;padding:6px 12px;border-radius:8px;min-height:36px;font-size:14px}
+.seg button.on{background:var(--acc);color:light-dark(#fff,#1d1328)}
+select{font-size:16px;padding:7px 30px 7px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);min-height:42px;max-width:100%}
+#rescount{color:var(--mute);font-size:14px;margin:4px 0 8px}
+#list{display:flex;flex-direction:column;gap:2px}
+.item{display:block;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);padding:14px 10px;border-radius:0}
+.item:hover{background:var(--hover)}
+.item.on{background:var(--accbg)}
+.item .row{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.item .t{display:block;font-family:"Crimson Pro",Georgia,serif;font-size:22px;font-weight:600;line-height:1.2;margin:4px 0 2px;color:var(--ink)}
+.item .s{display:block;font-size:14px;color:var(--mute)}
+.item .snip{display:block;font-size:15px;margin-top:6px;color:var(--ink);opacity:.88;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.badge{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--accbg);color:var(--acc)}
+.badge.sermon{background:var(--goldbg);color:var(--gold)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font-size:13px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:3px 10px;color:var(--ink)}
+button.chip{min-height:32px}
+button.chip:hover{border-color:var(--acc)}
+.chip.ref{background:var(--goldbg);border-color:transparent;color:var(--gold);font-weight:500}
+.chip.dim{opacity:.75}
+mark{background:var(--mark);color:inherit;border-radius:3px;padding:0 1px}
+.empty{padding:40px 10px;text-align:center;color:var(--mute)}
+.empty h2{font-size:28px;color:var(--ink);margin-bottom:8px}
+.empty .primary{margin-top:14px;min-height:46px}
+#reader{padding-top:18px}
+.rhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;min-height:44px;font-size:15px}
+.btn:hover{border-color:var(--acc)}
+.btn.danger{color:var(--bad)}
+.btn.main{background:var(--acc);color:light-dark(#fff,#1d1328);border-color:transparent;font-weight:600}
+.btn:disabled{opacity:.6;cursor:default}
+.back{display:none}
+.doc h2{font-size:clamp(32px,4.4vw,44px);font-weight:700;margin:10px 0 6px}
+.meta{color:var(--mute);font-size:15px}
+.body{font-family:"Crimson Pro",Georgia,serif;font-size:20px;line-height:1.6;max-width:68ch;margin-top:20px}
+.body p{margin:0 0 1em;white-space:pre-line}
+.body h3{font-size:24px;margin:1.3em 0 .4em}
+.body ul{margin:0 0 1em;padding-left:1.2em}
+.body button.ref{font:inherit;background:var(--goldbg);color:var(--gold);border:0;border-radius:4px;padding:0 3px;cursor:pointer}
+.sect{margin-top:30px;border-top:1px solid var(--line);padding-top:16px}
+.sect h3{font-size:24px;margin-bottom:8px}
+.rel{display:block;width:100%;text-align:left;border:0;background:transparent;padding:10px 8px;border-radius:10px}
+.rel:hover{background:var(--hover)}
+.rel b{font-family:"Crimson Pro",Georgia,serif;font-size:20px;font-weight:600;display:block}
+.rel span{font-size:14px;color:var(--mute)}
+.hint{font-size:14px;color:var(--mute)}
+.placeholder{padding:60px 10px;color:var(--mute)}
+.placeholder h2{font-size:30px;color:var(--ink);margin-bottom:10px}
+form label{display:block;font-weight:600;font-size:14px;margin:16px 0 6px}
+form input,form select,form textarea{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+form textarea{min-height:46vh;font-family:"Crimson Pro",Georgia,serif;font-size:19px;line-height:1.5;resize:vertical}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:0 12px}
+.pv{font-size:14px;color:var(--mute);margin-top:6px;min-height:20px}
+.pv b{color:var(--gold);font-weight:500}
+.pr{display:grid;grid-template-columns:minmax(0,138px) minmax(0,1fr) 44px;gap:8px;margin-bottom:8px}
+.pr button{border:1px solid var(--line);background:var(--card);border-radius:10px;font-size:20px;line-height:1}
+.preached{list-style:none;padding:0;margin:10px 0 0;font-size:15px}
+.preached li{padding:4px 0;color:var(--mute)}
+.preached b{color:var(--ink);font-weight:500}
+.formbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;position:sticky;bottom:0;background:var(--bg);padding:10px 0 calc(10px + var(--sb));border-top:1px solid var(--line)}
+.idx h3{font-size:26px;margin:22px 0 10px}
+.book{padding:10px 0;border-bottom:1px solid var(--line)}
+.book>button{background:none;border:0;padding:4px 0;font-family:"Crimson Pro",Georgia,serif;font-size:21px;font-weight:600;color:var(--ink);text-align:left}
+.book>button span{font-family:Inter,sans-serif;font-size:13px;font-weight:400;color:var(--mute);margin-left:6px}
+.banner{background:var(--goldbg);color:var(--ink);border-radius:12px;padding:10px 14px;margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:15px}
+.banner .sp{flex:1}
+#toast{position:fixed;left:50%;bottom:calc(24px + var(--sb));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;z-index:60;max-width:calc(100% - 32px);opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+.modal{position:fixed;inset:0;background:rgba(10,5,15,.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:calc(16px + var(--st)) 16px calc(16px + var(--sb))}
+.modal>div{background:var(--bg);color:var(--ink);border-radius:16px;padding:22px;max-width:480px;width:100%;max-height:100%;overflow:auto}
+.modal h2{font-size:28px;margin-bottom:8px}
+.modal .acts{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.modal .acts .btn{text-align:left}
+/* sign-in screen */
+#gate{max-width:460px;margin:0 auto;padding:28px calc(18px + var(--sr)) calc(60px + var(--sb)) calc(18px + var(--sl))}
+#gate h2{font-size:32px;margin-bottom:8px}
+#gate form .btn{width:100%;margin-top:18px;min-height:50px;font-size:17px}
+#gate .err{color:var(--bad);font-size:15px;margin-top:12px;min-height:22px}
+#gate details{margin-top:22px;color:var(--mute);font-size:14px}
+#gate details summary{cursor:pointer}
+body.gated main,body.gated .searchrow,body.gated .tabs,body.gated #qhint,body.gated #bk,body.gated #acct{display:none}
+body:not(.gated) #gate{display:none}
+@media(max-width:959px){
+ #reader{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;-webkit-overflow-scrolling:touch;padding:calc(12px + var(--st)) calc(16px + var(--sr)) calc(40px + var(--sb)) calc(16px + var(--sl));transform:translateX(102%);transition:transform .22s ease;visibility:hidden}
+ body.reading #reader{transform:none;visibility:visible}
+ body.reading{overflow:hidden}
+ .back{display:inline-block}
+ .hero h1{font-size:32px}
+ .hero p{font-size:15px}
+}
+@media(max-width:520px){.searchrow{flex-wrap:wrap}.top .primary{width:100%;min-height:46px}.brand{font-size:19px}.hero{padding-top:10px}}
+@media(prefers-reduced-motion:reduce){#reader{transition:none}}
+</style>
+</head>
+<body class="gated">
+<header class="top">
+ <div class="wrap">
+  <div class="bar"><span class="brand">Sermon &amp; Notes Library</span><span id="count"></span><span class="sp"></span><button class="ghost" id="bk" type="button">Backup &amp; import</button><button class="ghost" id="acct" type="button" aria-label="Account">Account</button></div>
+  <div class="hero"><h1>Every sermon and note, one search away</h1><p>Search any word, a topic, or a passage like <em>Genesis 27</em> or <em>John 3:16</em>. Scripture you write in an entry is found automatically.</p></div>
+  <div class="searchrow">
+   <div class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3b1a52" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search a word, topic, or passage" aria-label="Search the library"></div>
+   <button id="new" class="primary" type="button">New entry</button>
+  </div>
+  <div id="qhint"></div>
+  <nav class="tabs" aria-label="Views"><button type="button" data-v="library" class="on">Library</button><button type="button" data-v="index">Scripture &amp; topics</button></nav>
+ </div>
+</header>
+<section id="gate" aria-live="polite"><p class="hint">Loading…</p></section>
+<main>
+ <section id="lib">
+  <div id="draftbar"></div>
+  <div class="filters">
+   <div class="seg" id="type" role="group" aria-label="Entry type"><button type="button" data-t="all" class="on">All</button><button type="button" data-t="sermon">Sermons</button><button type="button" data-t="note">Notes</button></div>
+   <select id="fbook" aria-label="Filter by book"><option value="">All books</option></select>
+   <select id="ftopic" aria-label="Filter by topic"><option value="">All topics</option></select>
+   <select id="fplace" aria-label="Filter by place preached"><option value="">All places</option></select>
+   <select id="fsort" aria-label="Sort"><option value="auto">Sort: best match</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="title">Title A to Z</option><option value="preached">Last preached</option></select>
+  </div>
+  <p id="rescount">Loading your library…</p>
+  <div id="list"></div>
+ </section>
+ <section id="idx" class="idx" hidden></section>
+ <aside id="reader" aria-live="polite" tabindex="-1"><div class="placeholder"><h2>Pick an entry to read</h2><p>Or start a new sermon or note with the New entry button.</p></div></aside>
+</main>
+<div id="toast" role="status"></div>
+<script src="config.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
