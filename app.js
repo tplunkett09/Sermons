@@ -255,13 +255,14 @@ function fillFilters(){
 
 /* ---------- reader ---------- */
 function setReading(on){document.body.classList.toggle('reading',!!on&&!isWide())}
-function openEntry(id){
- S.openId=id;S.editing=null;renderReader();setReading(true);
+function openEntry(id,noPush){
+ const deeper=!noPush&&!document.body.classList.contains('reading')&&!S.editing&&!isWide();
+ S.openId=id;S.editing=null;renderReader();setReading(true);if(deeper)pushLevel();
  document.querySelectorAll('.item').forEach(b=>b.classList.toggle('on',b.dataset.id===id));
  $('#reader').scrollTop=0;if(!isWide())$('#reader').focus?.({preventScroll:true});
- try{history.replaceState(null,'','#'+encodeURIComponent(id))}catch(e){}
 }
-function closeReader(){setReading(false);if(!isWide()){S.openId=null;S.editing=null;renderReader();document.querySelectorAll('.item.on').forEach(b=>b.classList.remove('on'))}try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
+function closeReader(){if(lv>0){history.back();return}closeReaderNow()}
+function closeReaderNow(){setReading(false);if(!isWide()){S.openId=null;S.editing=null;renderReader();document.querySelectorAll('.item.on').forEach(b=>b.classList.remove('on'))}}
 function placeholder(){const r=$('#reader');r.textContent='';const p=el('div','placeholder');p.append(el('h2',null,'Pick an entry to read'),el('p',null,'Or start a new sermon or note with the New entry button.'));r.append(p)}
 function btn(label,cls,fn){const b=el('button','btn'+(cls?' '+cls:''),label);b.type='button';b.onclick=fn;return b}
 function renderReader(){
@@ -331,7 +332,8 @@ const FORM=`<form id="ed" novalidate><div class="rhead" style="display:flex"><h2
 <div class="formbar"><button type="submit" class="btn main" id="f-save">Save</button><button type="button" class="btn" id="f-cancel">Cancel</button><span style="flex:1"></span><span class="hint" id="f-state"></span></div></form>`;
 const F=id=>document.getElementById(id);
 function readForm(){return{type:F('f-type').value,date:F('f-date').value,title:F('f-title').value,speaker:F('f-speaker').value,passages:F('f-passages').value,tags:F('f-tags').value,body:F('f-body').value,preached:[...document.querySelectorAll('#pr-rows .pr')].map(r=>({date:r.querySelector('input[type=date]').value,place:r.querySelector('input[type=text]').value}))}}
-function openEditor(src){
+function openEditor(src,noPush){
+ if(!noPush){pushLevel();edFromEntry=!!(src&&src.id&&document.body.classList.contains('reading'))}
  const isEntry=src&&src.id&&byId(src.id)&&src.updated!==undefined;
  S.editing={id:src.id||null};S.openId=src.id||S.openId;
  const r=$('#reader');r.innerHTML=FORM;
@@ -345,7 +347,7 @@ function openEditor(src){
  F('pr-add').onclick=()=>{addPrRow({date:today(),place:''});const rows=document.querySelectorAll('#pr-rows .pr');rows[rows.length-1]?.querySelector('input[type=text]').focus()};
  placeSugg();
  F('ed').onsubmit=ev=>{ev.preventDefault();saveEntry()};
- F('f-cancel').onclick=()=>{clearDraft();const id=S.editing.id;S.editing=null;if(id&&byId(id))openEntry(id);else{S.openId=null;placeholder();setReading(false)}};
+ F('f-cancel').onclick=()=>{clearDraft();if(lv>0){history.back();return}leaveEditor()};
  updatePreviews();suggestTags();edAi();setReading(true);r.scrollTop=0;
  if(!src.id&&!src.title&&isWide())setTimeout(()=>F('f-title')?.focus({preventScroll:true}),250);
  if(!isEntry&&(src.title||src.body))F('f-state').textContent='Draft restored';
@@ -381,7 +383,7 @@ async function saveEntry(){
  const doc={type:f.type==='note'?'note':'sermon',title:f.title.trim().slice(0,300),date:f.date||'',speaker:f.speaker.trim().slice(0,200),passages:f.passages.trim().slice(0,500),tags:splitTags(f.tags),preached:cleanPreached(f.preached),body:f.body,...(prev?.fileCreated?{fileCreated:prev.fileCreated}:{}),...(prev?.fileModified?{fileModified:prev.fileModified}:{}),created:prev?.created||now,updated:now};
  if(f.body.length>400000){toast('This text is too long to save as one entry. Try splitting it into two parts.');return}
  const b=F('f-save');b.disabled=true;b.textContent='Saving…';
- try{await putDoc(id,doc,true);clearDraft();S.editing=null;fillFilters();renderList();openEntry(id);toast('Saved')}
+ try{await putDoc(id,doc,true);clearDraft();S.editing=null;fillFilters();renderList();openEntry(id,true);if(edFromEntry&&lv>0){edFromEntry=false;skipPop=true;history.back()}toast('Saved')}
  catch(err){b.disabled=false;b.textContent='Save';toast(friendly(err)+' Your draft is kept on this device.')}
 }
 function confirmDelete(e){
@@ -589,7 +591,7 @@ function renderBulk(box){
 let tT=0;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),3600)}
 function modal(build){closeModal();const m=el('div','modal');m.id='modal';const box=el('div');box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');build(box);m.append(box);m.onclick=e=>{if(e.target===m)closeModal()};document.body.append(m);box.querySelector('button')?.focus({preventScroll:true})}
 function closeModal(){$('#modal')?.remove()}
-function setView(v){S.view=v;document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#lib').hidden=v!=='library';$('#idx').hidden=v!=='index';if(v==='index')renderIndex();else renderList()}
+function setView(v,noPush){if(v==='index'&&S.view!=='index'&&!noPush)pushLevel();S.view=v;document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#lib').hidden=v!=='library';$('#idx').hidden=v!=='index';if(v==='index')renderIndex();else renderList()}
 function setQuery(q){S.q=q;S.asWords=false;$('#q').value=q;if(S.view!=='library')setView('library');else renderList();if(!isWide()){setReading(false)}window.scrollTo({top:0,behavior:'smooth'})}
 function clearAll(){S.q='';$('#q').value='';S.type='all';S.book='';S.topic='';S.place='';$('#fplace').value='';$('#fbook').value='';$('#ftopic').value='';document.querySelectorAll('#type button').forEach(b=>b.classList.toggle('on',b.dataset.t==='all'));renderList()}
 function renderAll(){fillFilters();if(S.view==='index')renderIndex();else renderList();if(!S.editing)renderReader()}
@@ -663,6 +665,24 @@ function askNewPassword(fromLink){
    if(error){err.textContent=friendly(error);return}closeModal();toast('Your new password is saved. Use it next time you sign in.')};
   box.append(f);setTimeout(()=>p1.focus(),50);
  });
+}
+let lv=0,skipPop=false,edFromEntry=false;
+function pushLevel(){try{history.pushState({sl:Date.now()},'');lv++}catch(e){}}
+function leaveEditor(){const id=S.editing&&S.editing.id;S.editing=null;if(id&&byId(id)&&!isWide())openEntry(id,true);else if(id&&byId(id))openEntry(id,true);else{S.openId=null;placeholder();setReading(false)}}
+function goUp(){
+ if($('#modal')){closeModal();return true}
+ if(S.editing){leaveEditor();return true}
+ if(document.body.classList.contains('reading')){closeReaderNow();return true}
+ if(S.view==='index'){setView('library',true);return true}
+ return false;
+}
+/* a level with nothing left to close (say the sermon was deleted) passes the back on, so no swipe is wasted */
+window.addEventListener('popstate',()=>{if(lv>0)lv--;if(skipPop){skipPop=false;return}if(document.body.classList.contains('gated'))return;if(!goUp())history.back()});
+/* left-edge swipe for the Home Screen app, where iOS has no back swipe of its own */
+const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+if(standalone){let sx=null,sy=0;
+ document.addEventListener('touchstart',e=>{const t=e.touches[0];sx=(e.touches.length===1&&t.clientX<28)?t.clientX:null;sy=t.clientY},{passive:true});
+ document.addEventListener('touchend',e=>{if(sx==null)return;const t=e.changedTouches[0],dx=t.clientX-sx,dy=Math.abs(t.clientY-sy);sx=null;if(dx>70&&dy<60){if(lv>0)history.back();else goUp()}},{passive:true});
 }
 function enterApp(){
  document.body.classList.remove('gated');$('#gate').textContent='';
