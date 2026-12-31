@@ -176,7 +176,7 @@ body:not(.gated) #gate{display:none}
    <select id="fbook" aria-label="Filter by book"><option value="">All books</option></select>
    <select id="ftopic" aria-label="Filter by topic"><option value="">All topics</option></select>
    <select id="fplace" aria-label="Filter by place preached"><option value="">All places</option></select>
-   <select id="fsort" aria-label="Sort"><option value="auto">Sort: best match</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="title">Title A to Z</option><option value="preached">Last preached</option></select>
+   <select id="fsort" aria-label="Sort"><option value="auto">Sort: best match</option><option value="new">Newest first</option><option value="old">Oldest first</option><option value="title">Title A to Z</option><option value="preached">Last preached, newest first</option><option value="preached-old">Last preached, oldest first</option></select>
   </div>
   <p id="rescount">Loading your library…</p>
   <div id="list"></div>
@@ -187,6 +187,6 @@ body:not(.gated) #gate{display:none}
 <div id="toast" role="status"></div>
 <script src="config.js?v=5"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

@@ -153,9 +153,11 @@ function results(){
  }
  const mode=S.sort==='auto'?((A.refs.length||A.terms.length)?'best':'new'):S.sort;
  const d=x=>(x.e.date||'')+'|'+(x.e.updated||'');
- out.sort((a,b)=>mode==='best'?(b.score-a.score)||d(b).localeCompare(d(a)):mode==='old'?d(a).localeCompare(d(b)):mode==='title'?(a.e.title||'').localeCompare(b.e.title||''):mode==='preached'?((meta(b.e).last?.date||'')+'').localeCompare((meta(a.e).last?.date||'')+'')||d(b).localeCompare(d(a)):d(b).localeCompare(d(a)));
+ out.sort((a,b)=>mode==='best'?(b.score-a.score)||d(b).localeCompare(d(a)):mode==='old'?d(a).localeCompare(d(b)):mode==='title'?(a.e.title||'').localeCompare(b.e.title||''):mode==='preached'?((meta(b.e).last?.date||'')+'').localeCompare((meta(a.e).last?.date||'')+'')||d(b).localeCompare(d(a)):mode==='preached-old'?lpOld(a.e,b.e)||d(b).localeCompare(d(a)):d(b).localeCompare(d(a)));
  return{list:out,A};
 }
+/* oldest last-preached first; sermons never preached go to the end */
+function lpOld(a,b){const x=meta(a).last?.date||'',y=meta(b).last?.date||'';if(!x&&!y)return 0;if(!x)return 1;if(!y)return -1;return x.localeCompare(y)}
 function related(e){
  const m=meta(e),out=[];
  for(const x of S.entries){
@@ -717,7 +719,7 @@ matchMedia('(min-width:960px)').addEventListener?.('change',()=>{setReading(!!(S
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&user&&!S.editing&&Date.now()-lastLoad>60000)reload()});
 
 /* ---------- updates: the Home Screen app keeps an old copy, so check for a newer one ---------- */
-const APP_VERSION=5;
+const APP_VERSION=6;
 async function checkUpdate(){
  try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const v=+j.v||0;
   if(v>APP_VERSION){if(S.editing)return;const k='sl-upd-'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?u='+v)}}catch(e){}
