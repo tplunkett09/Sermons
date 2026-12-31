@@ -629,6 +629,7 @@ let showPast=false;
 function renderUpcoming(){
  const box=$('#up');box.textContent='';
  const head=el('div','uphead');head.append(el('h3',null,'Where you’re preaching next'),btn('+ Add a date','main',()=>openSchedEditor({})));box.append(head);
+ const pb=el('div');pb.id='pushbox';box.append(pb);renderPushBox();
  if(S.schedErr){box.append(el('p','hint','Your schedule couldn’t load. Pull down or reopen the app to try again.'));return}
  const up=upcoming();
  if(!up.length){const em=el('div','empty');em.append(el('p',null,'Nothing scheduled yet. Add the next date you’re booked to preach, even before you’ve picked the sermon.'));box.append(em)}
@@ -671,6 +672,60 @@ async function markPreached(x){
  const e=byId(x.sermonId);if(!e)return;
  try{await updateDoc(e.id,{preached:cleanPreached([...preachedList(e),{date:x.date,place:x.place}]),updated:new Date().toISOString()});renderAll();toast('Added to “'+(e.title||'Untitled')+'”')}catch(err){toast(friendly(err))}
 }
+
+/* ---------- phone reminders (Web Push from the Home Screen app) ---------- */
+const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let swReg=null,pushKey=null,pushState='unknown',pushBusy=false;
+async function getReg(){if(swReg)return swReg;await navigator.serviceWorker.register('sw.js');swReg=await navigator.serviceWorker.ready;return swReg}
+async function getKey(){if(pushKey)return pushKey;const{data,error}=await sb.functions.invoke('send-reminders',{body:{action:'key'}});if(error||!data||!data.publicKey)throw error||new Error('no key');return pushKey=data.publicKey}
+const keyBytes=k=>{const t=k.replace(/-/g,'+').replace(/_/g,'/');const s=atob(t+'='.repeat((4-t.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0))};
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function sameKey(sub,key){try{const k=sub.options&&sub.options.applicationServerKey;return!k||b64(k)===key}catch(e){return true}}
+async function saveSub(sub){const j=sub.toJSON();const{error}=await sb.from('push_subs').upsert({endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,device:String(navigator.userAgent||'').slice(0,200)},{onConflict:'endpoint'});if(error)throw error}
+async function refreshPush(){
+ if(!pushOK()){pushState=isIOS()&&!standalone()?'needs-home':'unsupported';renderPushBox();return}
+ if(Notification.permission==='denied'){pushState='denied';renderPushBox();return}
+ try{const reg=await getReg();const sub=await reg.pushManager.getSubscription();pushState=sub?'on':'off';renderPushBox();getKey().catch(()=>{});if(sub)saveSub(sub).catch(()=>{})}
+ catch(e){pushState='off';renderPushBox()}
+}
+async function turnOnPush(){
+ if(pushBusy)return;pushBusy=true;renderPushBox();
+ try{
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted'){pushState=perm==='denied'?'denied':'off';return}
+  const reg=await getReg(),key=await getKey();let sub=await reg.pushManager.getSubscription();
+  if(sub&&!sameKey(sub,key)){await sub.unsubscribe();sub=null}
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(key)});
+  await saveSub(sub);pushState='on';toast('Reminders are on for this device');
+ }catch(err){toast('Reminders couldn’t be turned on: '+(err&&err.message||err))}
+ finally{pushBusy=false;renderPushBox()}
+}
+async function turnOffPush(){
+ if(pushBusy)return;pushBusy=true;renderPushBox();
+ try{const reg=await getReg(),sub=await reg.pushManager.getSubscription();if(sub){const ep=sub.endpoint;await sub.unsubscribe();await sb.from('push_subs').delete().eq('endpoint',ep)}pushState='off';toast('Reminders are off for this device')}
+ catch(err){toast(friendly(err))}finally{pushBusy=false;renderPushBox()}
+}
+async function testPush(){
+ if(pushBusy)return;pushBusy=true;renderPushBox();
+ try{const{data,error}=await sb.functions.invoke('send-reminders',{body:{action:'test'}});if(error)throw error;
+  toast(data&&data.sent?'Test sent. It should show up in a few seconds.':'No device got it. Try Turn off, then turn reminders on again.')}
+ catch(err){toast('The test couldn’t be sent: '+(err&&err.message||err))}finally{pushBusy=false;renderPushBox()}
+}
+function renderPushBox(){
+ const box=$('#pushbox');if(!box)return;box.textContent='';
+ const p=el('div','banner');p.style.display='block';const a=el('div','chips');
+ const say=t=>p.append(el('div',null,t));
+ if(pushState==='needs-home')say('Phone reminders work from the Home Screen app. Open Sermons from its Home Screen icon, then turn them on here.');
+ else if(pushState==='unsupported')say('This browser can’t show reminders. On iPhone, open Sermons from its Home Screen icon.');
+ else if(pushState==='denied')say('Notifications are off for Sermons on this device. You can turn them on in iPhone Settings, under Notifications, then Sermons.');
+ else if(pushState==='on'){say('Reminders are on for this device. They come at 8 a.m. on the Monday, Wednesday and Friday before each date.');const t=btn(pushBusy?'Working…':'Send a test','',testPush);t.disabled=pushBusy;a.append(t,btn('Turn off','',turnOffPush))}
+ else if(pushState==='off'){say('Get a reminder at 8 a.m. on the Monday, Wednesday and Friday before each date.');const t=btn(pushBusy?'Working…':'Turn on reminders','main',turnOnPush);t.disabled=pushBusy;a.append(t)}
+ else say('Checking reminders…');
+ if(a.childNodes.length)p.append(a);box.append(p);
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.view==='up'&&!document.body.classList.contains('gated'))setView('up')});
 
 /* ---------- small ui helpers ---------- */
 let tT=0;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),3600)}
@@ -769,7 +824,9 @@ function enterApp(){
  let local=null;try{local=JSON.parse(localStorage.getItem('sl-draft')||'null')}catch(e){}
  if(local)showDraftBar(local);
  S.loaded=false;renderList();
- load().then(()=>{if(S.openId&&byId(S.openId))openEntry(S.openId)}).catch(err=>{S.loadErr=true;renderList();toast(friendly(err))});
+ const wantUp=/[?&]view=up/.test(location.search);if(wantUp){try{history.replaceState(history.state,'',location.pathname+location.hash)}catch(e){}}
+ refreshPush();
+ load().then(()=>{if(wantUp)setView('up');if(S.openId&&byId(S.openId))openEntry(S.openId)}).catch(err=>{S.loadErr=true;renderList();toast(friendly(err))});
 }
 
 /* ---------- events ---------- */
@@ -802,7 +859,7 @@ matchMedia('(min-width:960px)').addEventListener?.('change',()=>{setReading(!!(S
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&user&&!S.editing&&Date.now()-lastLoad>60000)reload()});
 
 /* ---------- updates: the Home Screen app keeps an old copy, so check for a newer one ---------- */
-const APP_VERSION=7;
+const APP_VERSION=8;
 async function checkUpdate(){
  try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const v=+j.v||0;
   if(v>APP_VERSION){if(S.editing)return;const k='sl-upd-'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?u='+v)}}catch(e){}
