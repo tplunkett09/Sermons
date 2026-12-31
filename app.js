@@ -649,7 +649,7 @@ function openAccount(){
   a.append(btn('Change password','',()=>{closeModal();askNewPassword(false)}));
   a.append(btn('Sign out','danger',async()=>{closeModal();await sb.auth.signOut()}));
   a.append(btn('Close','',closeModal));box.append(a);
-  box.append(el('p','hint','On iPhone, open this page in Safari, tap Share, then Add to Home Screen, and it opens full screen like an app.'));
+  box.append(el('p','hint','On iPhone, open this page in Safari, tap Share, then Add to Home Screen, and it opens full screen like an app.'));box.append(el('p','hint','App version '+APP_VERSION+'. Updates load on their own when you open the app.'));
  });
 }
 function askNewPassword(fromLink){
@@ -678,12 +678,6 @@ function goUp(){
 }
 /* a level with nothing left to close (say the sermon was deleted) passes the back on, so no swipe is wasted */
 window.addEventListener('popstate',()=>{if(lv>0)lv--;if(skipPop){skipPop=false;return}if(document.body.classList.contains('gated'))return;if(!goUp())history.back()});
-/* left-edge swipe for the Home Screen app, where iOS has no back swipe of its own */
-const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
-if(standalone){let sx=null,sy=0;
- document.addEventListener('touchstart',e=>{const t=e.touches[0];sx=(e.touches.length===1&&t.clientX<28)?t.clientX:null;sy=t.clientY},{passive:true});
- document.addEventListener('touchend',e=>{if(sx==null)return;const t=e.changedTouches[0],dx=t.clientX-sx,dy=Math.abs(t.clientY-sy);sx=null;if(dx>70&&dy<60){if(lv>0)history.back();else goUp()}},{passive:true});
-}
 function enterApp(){
  document.body.classList.remove('gated');$('#gate').textContent='';
  const h=decodeURIComponent((location.hash||'').slice(1));if(h&&/^[A-Za-z0-9_-]{1,80}$/.test(h))S.openId=h;
@@ -721,6 +715,16 @@ document.addEventListener('keydown',e=>{
 });
 matchMedia('(min-width:960px)').addEventListener?.('change',()=>{setReading(!!(S.openId||S.editing))});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&user&&!S.editing&&Date.now()-lastLoad>60000)reload()});
+
+/* ---------- updates: the Home Screen app keeps an old copy, so check for a newer one ---------- */
+const APP_VERSION=5;
+async function checkUpdate(){
+ try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const v=+j.v||0;
+  if(v>APP_VERSION){if(S.editing)return;const k='sl-upd-'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?u='+v)}}catch(e){}
+}
+if(/[?&]u=/.test(location.search)){try{history.replaceState(history.state,'',location.pathname+location.hash)}catch(e){}}
+checkUpdate();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 
 /* ---------- start ---------- */
 let entered=false;
