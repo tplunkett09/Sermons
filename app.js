@@ -60,7 +60,7 @@ function fmt(r){const n=r.b===18&&!r.book&&r.c1===r.c2?'Psalm':BOOKS[r.b].name;i
 const uniq=a=>[...new Set(a)];
 
 /* ---------- state ---------- */
-const S={entries:[],loaded:false,q:'',asWords:false,type:'all',book:'',topic:'',place:'',sort:'auto',view:'library',openId:null,editing:null};
+const S={entries:[],sched:[],schedErr:false,loaded:false,q:'',asWords:false,type:'all',book:'',topic:'',place:'',sort:'auto',view:'library',openId:null,editing:null};
 let sb=null,user=null,CFG=null,lastLoad=0;
 const cache=new Map();
 function meta(e){
@@ -92,8 +92,12 @@ async function fetchAll(table,cols){
  }
  return out;
 }
+async function loadSched(){
+ try{const rows=await fetchAll('schedule','id,date,time,place,sermon_id,note,updated');S.sched=rows.map(fromSched);S.schedErr=false}
+ catch(err){S.schedErr=true}
+}
 async function load(){
- const[rows,pre]=await Promise.all([fetchAll('sermons','*'),fetchAll('preachings','sermon_id,date,place')]);
+ const[rows,pre]=await Promise.all([fetchAll('sermons','*'),fetchAll('preachings','sermon_id,date,place'),loadSched()]);
  const pm=new Map();for(const p of pre){const a=pm.get(p.sermon_id)||[];a.push({date:p.date||'',place:p.place||''});pm.set(p.sermon_id,a)}
  S.entries=rows.map(r=>fromRow(r,pm.get(r.id)));
  S.loaded=true;S.loadErr=false;lastLoad=Date.now();
@@ -116,6 +120,7 @@ async function updateDoc(id,ch){
 async function deleteDoc(id){
  const{error}=await sb.from('sermons').delete().eq('id',id);if(error)throw error;
  S.entries=S.entries.filter(x=>x.id!==id);
+ S.sched.forEach(x=>{if(x.sermonId===id)x.sermonId=''});
 }
 function friendly(err){
  const m=String(err&&(err.message||err.error_description)||err||'');
@@ -284,6 +289,8 @@ function renderReader(){
  const mt=[e.date?'Written '+niceDate(e.date):'',e.speaker].filter(Boolean).join(' · ');if(mt)d.append(el('div','meta',mt));
  const m=meta(e);
  if(m.pre.length){const ul=el('ul','preached');m.pre.forEach(x=>{const li=el('li');li.append('Preached ');if(x.date)li.append(el('b',null,niceDate(x.date)));if(x.place){li.append(x.date?' at ':'at ');const pb=el('button','chip',x.place);pb.type='button';pb.dataset.place=x.place.toLowerCase();pb.title='Show everything preached at '+x.place;li.append(pb)}ul.append(li)});d.append(ul)}
+ const sc=upcoming().filter(x=>x.sermonId===e.id);
+ if(sc.length){const ul=el('ul','preached');sc.forEach(x=>{const li=el('li');li.append('Scheduled ');li.append(el('b',null,dayDate(x.date)));if(x.place)li.append(' at '+x.place);if(x.time)li.append(', '+x.time);ul.append(li)});d.append(ul)}
  if(m.main.length){const c=el('div','chips');m.main.forEach(x=>{const b=el('button','chip ref',fmt(x));b.type='button';b.dataset.q=fmt(x);b.title='Find everything on '+fmt(x);c.append(b)});d.append(c)}
  else if(e.passages){d.append(el('div','meta','Passage: '+e.passages))}
  if((e.tags||[]).length){const c=el('div','chips');e.tags.forEach(t=>{const b=el('button','chip','# '+t);b.type='button';b.dataset.topic=tagKey(t);c.append(b)});d.append(c)}
@@ -589,14 +596,90 @@ function renderBulk(box){
  box.append(wrap);
 }
 
+/* ---------- upcoming preaching schedule ---------- */
+const fromSched=r=>({id:r.id,date:r.date||'',time:r.time||'',place:r.place||'',sermonId:r.sermon_id||'',note:r.note||'',updated:r.updated||''});
+const schedKey=x=>x.date+'|'+(x.time||'');
+function upcoming(){const t=today();return S.sched.filter(x=>x.date>=t).sort((a,b)=>schedKey(a).localeCompare(schedKey(b)))}
+function pastSched(){const t=today();return S.sched.filter(x=>x.date<t).sort((a,b)=>schedKey(b).localeCompare(schedKey(a)))}
+const dayDate=d=>{if(!d)return'';const[y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'})};
+function daysUntil(d){const[y,m,dd]=d.split('-').map(Number),[a,b,c]=today().split('-').map(Number);return Math.round((Date.UTC(y,m-1,dd)-Date.UTC(a,b-1,c))/864e5)}
+function whenWords(d){const n=daysUntil(d);return n===0?'Today':n===1?'Tomorrow':n<0?(n===-1?'Yesterday':(-n)+' days ago'):'In '+n+' days'}
+function hasPreached(x){const e=x.sermonId&&byId(x.sermonId);return!!e&&preachedList(e).some(p=>p.date===x.date)}
+function renderNext(){
+ const box=$('#nextbar');if(!box)return;box.textContent='';const n=upcoming()[0];if(!n||!S.loaded)return;
+ const b=el('button','nextbtn');b.type='button';b.onclick=()=>setView('up');
+ b.append(el('span','k','Next time you preach'),el('span','v',dayDate(n.date)+(n.place?' at '+n.place:'')),el('span','w',whenWords(n.date)+(n.sermonId&&byId(n.sermonId)?' · '+byId(n.sermonId).title:' · No sermon chosen yet')));
+ box.append(b);
+}
+function schedCard(x,past){
+ const c=el('div','sched'+(past?' past':''));const top=el('div','row');
+ top.append(el('span','badge'+(past?'':' sermon'),past?dayDate(x.date):whenWords(x.date)));c.append(top);
+ c.append(el('span','t',past?(x.place||'No place given'):dayDate(x.date)));
+ const sub=[past?'':x.place,x.time].filter(Boolean).join(' · ');if(sub)c.append(el('span','s',sub));
+ const e=x.sermonId&&byId(x.sermonId);
+ if(e){const b=el('button','chip ref',e.title||'Untitled');b.type='button';b.title='Open this sermon';b.onclick=()=>openEntry(e.id);const w=el('div','chips');w.append(b);c.append(w)}
+ else c.append(el('span','s',past?'No sermon was chosen':'No sermon chosen yet'));
+ if(x.note){const nt=el('p','note');nt.textContent=x.note;c.append(nt)}
+ const a=el('div','chips');a.append(btn(past?'Edit':'Edit or choose sermon','',()=>openSchedEditor(x)));
+ if(past&&e&&!hasPreached(x))a.append(btn('Add to preaching history','main',()=>markPreached(x)));
+ else if(past&&e)a.append(el('span','hint','In this sermon’s preaching history'));
+ c.append(a);return c;
+}
+let showPast=false;
+function renderUpcoming(){
+ const box=$('#up');box.textContent='';
+ const head=el('div','uphead');head.append(el('h3',null,'Where you’re preaching next'),btn('+ Add a date','main',()=>openSchedEditor({})));box.append(head);
+ if(S.schedErr){box.append(el('p','hint','Your schedule couldn’t load. Pull down or reopen the app to try again.'));return}
+ const up=upcoming();
+ if(!up.length){const em=el('div','empty');em.append(el('p',null,'Nothing scheduled yet. Add the next date you’re booked to preach, even before you’ve picked the sermon.'));box.append(em)}
+ else{box.append(el('p','hint',up.length===1?'1 date coming up':up.length+' dates coming up, soonest first'));up.forEach(x=>box.append(schedCard(x,false)))}
+ const pa=pastSched();
+ if(pa.length){const t=btn((showPast?'Hide':'Show')+' past dates ('+pa.length+')','',()=>{showPast=!showPast;renderUpcoming()});t.style.marginTop='22px';box.append(t);
+  if(showPast){box.append(el('p','hint','Dates that have gone by. If you preached a sermon you chose, add it to that sermon’s preaching history with one tap.'));pa.forEach(x=>box.append(schedCard(x,true)))}}
+}
+function schedPlaces(){const m=new Map();for(const o of (S.placeCounts||new Map()).values())m.set(o.d.toLowerCase(),{d:o.d,n:o.n});for(const x of S.sched)if(x.place){const k=x.place.toLowerCase(),o=m.get(k)||{d:x.place,n:0};o.n++;m.set(k,o)}return[...m.values()].sort((a,b)=>b.n-a.n).slice(0,12)}
+function openSchedEditor(x){
+ modal(box=>{
+  box.append(el('h2',null,x.id?'Edit this date':'Add a date to preach'));
+  const f=el('form');f.noValidate=true;f.className='sform';
+  const d=field(f,'sc-date','Date','date',{value:x.date||''});
+  const tm=field(f,'sc-time','Time (optional)','text',{value:x.time||'',placeholder:'e.g. 11:00 a.m.',autocomplete:'off'});
+  const pl=field(f,'sc-place','Place','text',{value:x.place||'',placeholder:'Type any church or place',autocomplete:'off'});
+  const chips=el('div','chips');schedPlaces().forEach(o=>{const b=el('button','chip','+ '+o.d);b.type='button';b.onclick=()=>{pl.value=o.d};chips.append(b)});f.append(chips);
+  const sl=el('label',null,'Sermon (optional)');sl.htmlFor='sc-sermon';const se=el('select');se.id='sc-sermon';se.add(new Option('Not chosen yet',''));
+  S.entries.filter(e=>e.type==='sermon').sort((a,b)=>(a.title||'').localeCompare(b.title||'')).forEach(e=>{const lp=meta(e).last;se.add(new Option((e.title||'Untitled')+(lp&&lp.date?' (last preached '+niceDate(lp.date)+')':''),e.id))});
+  se.value=x.sermonId&&byId(x.sermonId)?x.sermonId:'';f.append(sl,se);
+  const nl=el('label',null,'Note (optional)');nl.htmlFor='sc-note';const nt=el('textarea');nt.id='sc-note';nt.value=x.note||'';nt.placeholder='Anything to remember, like who to contact or what they asked for';nt.maxLength=1000;f.append(nl,nt);
+  const err=el('p','hint');err.style.color='var(--bad)';f.append(err);
+  const a=el('div','acts');const ok=el('button','btn main','Save');ok.type='submit';a.append(ok);
+  if(x.id)a.append(btn('Delete this date','danger',()=>confirmSchedDelete(x)));
+  a.append(btn('Cancel','',closeModal));f.append(a);
+  f.onsubmit=async ev=>{ev.preventDefault();err.textContent='';if(!ISO.test(d.value)){err.textContent='Pick a date first.';return}
+   const row={date:d.value,time:tm.value.trim().slice(0,40),place:pl.value.trim().slice(0,120),sermon_id:se.value||null,note:nt.value.trim().slice(0,1000),updated:new Date().toISOString()};
+   ok.disabled=true;ok.textContent='Saving…';
+   try{const q=x.id?sb.from('schedule').update(row).eq('id',x.id):sb.from('schedule').insert(row);const{data,error}=await q.select('id,date,time,place,sermon_id,note,updated').single();if(error)throw error;
+    const item=fromSched(data),i=S.sched.findIndex(y=>y.id===item.id);if(i<0)S.sched.push(item);else S.sched[i]=item;closeModal();renderAll();toast('Saved')}
+   catch(e2){ok.disabled=false;ok.textContent='Save';err.textContent=/schedule/.test(String(e2&&e2.message))&&/does not exist|schema cache/.test(String(e2&&e2.message))?'The schedule isn’t set up in your library yet.':friendly(e2)}};
+  box.append(f);
+ });
+}
+function confirmSchedDelete(x){
+ modal(box=>{box.append(el('h2',null,'Delete this date?'),el('p',null,dayDate(x.date)+(x.place?' at '+x.place:'')+' will come off your schedule. Your sermons and their preaching history stay as they are.'));
+  const a=el('div','acts');a.append(btn('Delete date','danger',async()=>{closeModal();try{const{error}=await sb.from('schedule').delete().eq('id',x.id);if(error)throw error;S.sched=S.sched.filter(y=>y.id!==x.id);renderAll();toast('Deleted')}catch(err){toast(friendly(err))}}),btn('Keep it','',closeModal));box.append(a)});
+}
+async function markPreached(x){
+ const e=byId(x.sermonId);if(!e)return;
+ try{await updateDoc(e.id,{preached:cleanPreached([...preachedList(e),{date:x.date,place:x.place}]),updated:new Date().toISOString()});renderAll();toast('Added to “'+(e.title||'Untitled')+'”')}catch(err){toast(friendly(err))}
+}
+
 /* ---------- small ui helpers ---------- */
 let tT=0;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),3600)}
 function modal(build){closeModal();const m=el('div','modal');m.id='modal';const box=el('div');box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');build(box);m.append(box);m.onclick=e=>{if(e.target===m)closeModal()};document.body.append(m);box.querySelector('button')?.focus({preventScroll:true})}
 function closeModal(){$('#modal')?.remove()}
-function setView(v,noPush){if(v==='index'&&S.view!=='index'&&!noPush)pushLevel();S.view=v;document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#lib').hidden=v!=='library';$('#idx').hidden=v!=='index';if(v==='index')renderIndex();else renderList()}
+function setView(v,noPush){if(v!=='library'&&S.view==='library'&&!noPush)pushLevel();S.view=v;document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#lib').hidden=v!=='library';$('#idx').hidden=v!=='index';$('#up').hidden=v!=='up';if(v==='index')renderIndex();else if(v==='up')renderUpcoming();else renderList()}
 function setQuery(q){S.q=q;S.asWords=false;$('#q').value=q;if(S.view!=='library')setView('library');else renderList();if(!isWide()){setReading(false)}window.scrollTo({top:0,behavior:'smooth'})}
 function clearAll(){S.q='';$('#q').value='';S.type='all';S.book='';S.topic='';S.place='';$('#fplace').value='';$('#fbook').value='';$('#ftopic').value='';document.querySelectorAll('#type button').forEach(b=>b.classList.toggle('on',b.dataset.t==='all'));renderList()}
-function renderAll(){fillFilters();if(S.view==='index')renderIndex();else renderList();if(!S.editing)renderReader()}
+function renderAll(){fillFilters();if(S.view==='index')renderIndex();else if(S.view==='up')renderUpcoming();else renderList();renderNext();if(!S.editing)renderReader()}
 function showDraftBar(d){
  const bar=$('#draftbar');bar.textContent='';if(!d||!(d.title||d.body))return;
  const b=el('div','banner');b.append(el('span',null,'You have an unsaved draft'+(d.title?': “'+String(d.title).slice(0,60)+'”':'')+'.'),el('span','sp'));
@@ -675,7 +758,7 @@ function goUp(){
  if($('#modal')){closeModal();return true}
  if(S.editing){leaveEditor();return true}
  if(document.body.classList.contains('reading')){closeReaderNow();return true}
- if(S.view==='index'){setView('library',true);return true}
+ if(S.view!=='library'){setView('library',true);return true}
  return false;
 }
 /* a level with nothing left to close (say the sermon was deleted) passes the back on, so no swipe is wasted */
@@ -719,7 +802,7 @@ matchMedia('(min-width:960px)').addEventListener?.('change',()=>{setReading(!!(S
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&user&&!S.editing&&Date.now()-lastLoad>60000)reload()});
 
 /* ---------- updates: the Home Screen app keeps an old copy, so check for a newer one ---------- */
-const APP_VERSION=6;
+const APP_VERSION=7;
 async function checkUpdate(){
  try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();const v=+j.v||0;
   if(v>APP_VERSION){if(S.editing)return;const k='sl-upd-'+v;if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,'1');location.replace(location.pathname+'?u='+v)}}catch(e){}

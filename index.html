@@ -142,6 +142,26 @@ form textarea{min-height:46vh;font-family:"Crimson Pro",Georgia,serif;font-size:
 #gate details summary{cursor:pointer}
 body.gated main,body.gated .searchrow,body.gated .tabs,body.gated #qhint,body.gated #bk,body.gated #acct{display:none}
 body:not(.gated) #gate{display:none}
+/* upcoming schedule */
+#nextbar:empty{display:none}
+.nextbtn{display:block;width:100%;text-align:left;margin-top:14px;border:1px solid transparent;background:var(--goldbg);border-radius:12px;padding:10px 14px}
+.nextbtn:hover{border-color:var(--gold)}
+.nextbtn .k{display:block;font-size:12px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--gold)}
+.nextbtn .v{display:block;font-family:"Crimson Pro",Georgia,serif;font-size:21px;font-weight:600;line-height:1.25}
+.nextbtn .w{display:block;font-size:14px;color:var(--mute)}
+.up .uphead{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:18px 0 4px}
+.up .uphead h3{font-size:26px;flex:1}
+.sched{border-bottom:1px solid var(--line);padding:14px 10px}
+.sched .row{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.sched .t{display:block;font-family:"Crimson Pro",Georgia,serif;font-size:22px;font-weight:600;line-height:1.2;margin:6px 0 2px}
+.sched .s{display:block;font-size:14px;color:var(--mute)}
+.sched .note{margin:8px 0 0;font-size:15px;white-space:pre-line}
+.sched.past{opacity:.85}
+.sched .chips .hint{align-self:center}
+.sform label{margin-top:12px}
+.sform textarea{min-height:90px;font-family:Inter,system-ui,sans-serif;font-size:16px}
+.sform input,.sform select,.sform textarea{width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.sform .chips{margin-top:8px}
 @media(max-width:959px){
  #reader{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;-webkit-overflow-scrolling:touch;padding:calc(12px + var(--st)) calc(16px + var(--sr)) calc(40px + var(--sb)) calc(16px + var(--sl));transform:translateX(102%);transition:transform .22s ease;visibility:hidden}
  body.reading #reader{transform:none;visibility:visible}
@@ -150,7 +170,7 @@ body:not(.gated) #gate{display:none}
  .hero h1{font-size:32px}
  .hero p{font-size:15px}
 }
-@media(max-width:520px){.ghost{padding:6px 10px;font-size:13px}.bar .long{display:none}#count{display:none}.searchrow{flex-wrap:wrap}.top .primary{width:100%;min-height:46px}.brand{font-size:19px}.hero{padding-top:10px}}
+@media(max-width:520px){.tabs button{padding:12px 9px;font-size:15px}.ghost{padding:6px 10px;font-size:13px}.bar .long{display:none}#count{display:none}.searchrow{flex-wrap:wrap}.top .primary{width:100%;min-height:46px}.brand{font-size:19px}.hero{padding-top:10px}}
 @media(prefers-reduced-motion:reduce){#reader{transition:none}}
 </style>
 </head>
@@ -164,13 +184,14 @@ body:not(.gated) #gate{display:none}
    <button id="new" class="primary" type="button">New entry</button>
   </div>
   <div id="qhint"></div>
-  <nav class="tabs" aria-label="Views"><button type="button" data-v="library" class="on">Library</button><button type="button" data-v="index">Scripture &amp; topics</button></nav>
+  <nav class="tabs" aria-label="Views"><button type="button" data-v="library" class="on">Library</button><button type="button" data-v="up">Upcoming</button><button type="button" data-v="index">Scripture &amp; topics</button></nav>
  </div>
 </header>
 <section id="gate" aria-live="polite"><p class="hint">Loading…</p></section>
 <main>
  <section id="lib">
   <div id="draftbar"></div>
+  <div id="nextbar"></div>
   <div class="filters">
    <div class="seg" id="type" role="group" aria-label="Entry type"><button type="button" data-t="all" class="on">All</button><button type="button" data-t="sermon">Sermons</button><button type="button" data-t="note">Notes</button></div>
    <select id="fbook" aria-label="Filter by book"><option value="">All books</option></select>
@@ -181,12 +202,13 @@ body:not(.gated) #gate{display:none}
   <p id="rescount">Loading your library…</p>
   <div id="list"></div>
  </section>
+ <section id="up" class="up" hidden></section>
  <section id="idx" class="idx" hidden></section>
  <aside id="reader" aria-live="polite" tabindex="-1"><div class="placeholder"><h2>Pick an entry to read</h2><p>Or start a new sermon or note with the New entry button.</p></div></aside>
 </main>
 <div id="toast" role="status"></div>
 <script src="config.js?v=5"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
