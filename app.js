@@ -60,7 +60,7 @@ function fmt(r){const n=r.b===18&&!r.book&&r.c1===r.c2?'Psalm':BOOKS[r.b].name;i
 const uniq=a=>[...new Set(a)];
 
 /* ---------- state ---------- */
-const S={entries:[],sched:[],schedErr:false,loaded:false,q:'',asWords:false,type:'all',book:'',topic:'',place:'',sort:'auto',view:'library',openId:null,editing:null};
+const S={entries:[],sched:[],schedErr:false,loaded:false,q:'',asWords:false,type:'all',book:'',topic:'',place:'',sort:'auto',view:'library',openId:null,editing:null,offline:false,snapAt:''};
 let sb=null,user=null,CFG=null,lastLoad=0;
 const cache=new Map();
 function meta(e){
@@ -97,32 +97,40 @@ async function loadSched(){
  catch(err){S.schedErr=true}
 }
 async function load(){
+ const{data:ses}=await sb.auth.getSession();
+ if(!ses||!ses.session)throw new Error(storedUid()?'network: sign-in could not be refreshed':'not authenticated');
  const[rows,pre]=await Promise.all([fetchAll('sermons','*'),fetchAll('preachings','sermon_id,date,place'),loadSched()]);
  const pm=new Map();for(const p of pre){const a=pm.get(p.sermon_id)||[];a.push({date:p.date||'',place:p.place||''});pm.set(p.sermon_id,a)}
  S.entries=rows.map(r=>fromRow(r,pm.get(r.id)));
  S.loaded=true;S.loadErr=false;lastLoad=Date.now();
  if(S.openId&&!byId(S.openId)&&!S.editing)S.openId=null;
- renderAll();
+ if(S.offline)leaveOffline();
+ renderAll();saveSnapSoon();
 }
-async function reload(){try{await load()}catch(err){toast(friendly(err))}}
+async function reload(){if(navigator.onLine===false&&S.loaded){goOffline();return}try{await load()}catch(err){if(!goOffline(err))toast(friendly(err))}}
 /* save a whole entry; preached is replaced only when withPreached is true */
 async function putDoc(id,doc,withPreached=true){
+ needOnline();
  const p={id,type:doc.type,title:doc.title,date:doc.date||'',speaker:doc.speaker||'',passages:doc.passages||'',tags:doc.tags||[],body:doc.body||'',fileCreated:doc.fileCreated||'',fileModified:doc.fileModified||'',created:doc.created||'',updated:doc.updated||new Date().toISOString()};
  const{error}=await sb.rpc('save_sermon',{p,p_preached:withPreached?cleanPreached(doc.preached):null});
  if(error)throw error;
  const i=S.entries.findIndex(x=>x.id===id),next={id,...doc,preached:cleanPreached(withPreached?doc.preached:(byId(id)?.preached||[]))};
  if(i<0)S.entries.push(next);else S.entries[i]=next;
+ saveSnapSoon();
 }
 async function updateDoc(id,ch){
  const cur=byId(id);if(!cur)throw Object.assign(new Error('That entry is no longer in your library.'),{code:'missing'});
  await putDoc(id,{...cur,...ch},'preached' in ch);
 }
 async function deleteDoc(id){
+ needOnline();
  const{error}=await sb.from('sermons').delete().eq('id',id);if(error)throw error;
  S.entries=S.entries.filter(x=>x.id!==id);
  S.sched.forEach(x=>{if(x.sermonId===id)x.sermonId=''});
+ saveSnapSoon();
 }
 function friendly(err){
+ if(err&&err.code==='offline')return OFF_MSG;
  const m=String(err&&(err.message||err.error_description)||err||'');
  if(/fetch|network|load failed|timed? ?out/i.test(m))return'Couldn’t reach your library. Check your connection and try again.';
  if(/JWT|expired|not authenticated|401/i.test(m))return'Your sign-in ran out. Please sign in again.';
@@ -131,6 +139,83 @@ function friendly(err){
  if(/save_sermon|does not exist|schema cache/i.test(m))return'Your library’s tables aren’t set up yet. Run the setup script in Supabase first.';
  return'Something went wrong: '+m;
 }
+
+/* ---------- saved copy for reading with no internet ---------- */
+const OFF_MSG='You’re offline, so changes wait until you’re connected again. Your saved copy is for reading.';
+function needOnline(){if(S.offline)throw Object.assign(new Error('offline'),{code:'offline'})}
+function offBlock(){if(S.offline){toast(OFF_MSG);return true}return false}
+const SNAP_DB='sermons-offline',SNAP_LS='sl-offline';
+function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open(SNAP_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('snap');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
+function idbDo(mode,fn){return idb().then(d=>new Promise((res,rej)=>{const t=d.transaction('snap',mode),st=t.objectStore('snap');let out;const q=fn(st);if(q)q.onsuccess=()=>{out=q.result};t.oncomplete=()=>{d.close();res(out)};t.onerror=t.onabort=()=>{d.close();rej(t.error)}}))}
+async function snapGet(){try{const v=await idbDo('readonly',st=>st.get('library'));if(v)return v}catch(e){}try{return JSON.parse(localStorage.getItem(SNAP_LS)||'null')}catch(e){return null}}
+async function snapPut(v){try{await idbDo('readwrite',st=>st.put(v,'library'));try{localStorage.removeItem(SNAP_LS)}catch(e){}}catch(e){try{localStorage.setItem(SNAP_LS,JSON.stringify(v))}catch(e2){}}}
+async function snapClear(){try{await idbDo('readwrite',st=>st.delete('library'))}catch(e){}try{localStorage.removeItem(SNAP_LS)}catch(e){}}
+let snapT=0;
+function saveSnapSoon(){clearTimeout(snapT);snapT=setTimeout(saveSnap,700)}
+async function saveSnap(){
+ if(!user||S.offline||!S.loaded)return;
+ let sched=S.sched;if(S.schedErr){const old=await snapGet();sched=old&&old.uid===user.id&&Array.isArray(old.sched)?old.sched:[]}
+ await snapPut({uid:user.id,email:user.email||'',at:new Date().toISOString(),entries:S.entries,sched});
+}
+function storedUid(){try{const j=JSON.parse(localStorage.getItem('sl-auth')||'null');return String(j&&(j.user&&j.user.id||j.currentSession&&j.currentSession.user&&j.currentSession.user.id)||'')}catch(e){return''}}
+function isNetErr(err){
+ if(navigator.onLine===false)return true;if(!err)return false;
+ const m=String(err.message||err.error_description||err||'')+' '+String(err.name||'');
+ return/AuthRetryableFetchError|failed to fetch|load failed|networkerror|network request failed|network connection|internet connection|timed? ?out|aborted|offline/i.test(m);
+}
+/* true when Supabase can't be reached at all (no signal, or Wi-Fi with no internet) */
+async function probeDown(){
+ if(navigator.onLine===false)return true;if(!CFG)return true;
+ const ac=new AbortController(),t=setTimeout(()=>ac.abort(),6000);
+ try{await fetch(CFG.url+'/auth/v1/health',{headers:{apikey:CFG.key},cache:'no-store',signal:ac.signal});return false}catch(e){return true}finally{clearTimeout(t)}
+}
+function goOffline(err){if(err&&!isNetErr(err))return false;startOffline();return true}
+let offP=null,offTimer=0;
+function startOffline(){return offP||(offP=openOffline().finally(()=>{offP=null}))}
+async function openOffline(){
+ if(S.offline){showOffBar();return}
+ const uid=user?.id||storedUid();
+ if(S.loaded&&user&&S.entries.length){S.offline=true;S.snapAt=lastLoad?new Date(lastLoad).toISOString():'';showOffBar();renderAll();hideSplash();watchOnline();return}
+ const snap=uid?await snapGet():null;
+ if(!snap||snap.uid!==uid||!Array.isArray(snap.entries)){
+  if(document.body.classList.contains('gated')||!entered)gate(g=>{g.append(el('h2',null,'You’re offline'),el('p',null,uid?'This phone doesn’t have a saved copy of your library yet. Open the app once with internet, and after that you can read your sermons offline too.':'The app needs an internet connection to sign in. Check your connection and try again.'));const b=btn('Try again','main',()=>location.reload());b.style.marginTop='8px';g.append(b)});
+  else{S.loadErr='offline';renderList();hideSplash()}
+  watchOnline();return;
+ }
+ if(S.editing){S.offline=true;S.snapAt=snap.at||'';showOffBar();watchOnline();return}
+ S.entries=snap.entries;S.sched=Array.isArray(snap.sched)?snap.sched:[];S.schedErr=false;S.loaded=true;S.loadErr=false;S.offline=true;S.snapAt=snap.at||'';
+ if(document.body.classList.contains('gated')){
+  document.body.classList.remove('gated');$('#gate').textContent='';
+  const h=decodeURIComponent((location.hash||'').slice(1));if(h&&/^[A-Za-z0-9_-]{1,80}$/.test(h))S.openId=h;
+  let local=null;try{local=JSON.parse(localStorage.getItem('sl-draft')||'null')}catch(e){}if(local)showDraftBar(local);
+ }
+ if(S.openId&&!byId(S.openId))S.openId=null;
+ showOffBar();renderAll();if(S.openId&&!S.editing)openEntry(S.openId,true);hideSplash();watchOnline();
+}
+function showOffBar(){
+ let bar=$('#offbar');if(!bar){bar=el('div');bar.id='offbar';const d=$('#draftbar');d.parentNode.insertBefore(bar,d)}
+ bar.textContent='';const b=el('div','banner');b.style.background='var(--accbg)';
+ const when=S.snapAt?new Date(S.snapAt):null;
+ b.append(el('span',null,'Offline, showing your saved copy'+(when&&!isNaN(when)?' from '+when.toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'')+'. Changes wait until you’re connected.'),el('span','sp'),btn('Try again','',()=>tryOnline(true)));
+ bar.append(b);
+}
+function leaveOffline(){try{sessionStorage.removeItem('sl-offre')}catch(e){}S.offline=false;clearInterval(offTimer);offTimer=0;const bar=$('#offbar');if(bar)bar.textContent='';toast('Back online. Your library is up to date.')}
+function watchOnline(){if(!offTimer)offTimer=setInterval(()=>{if(S.offline&&document.visibilityState==='visible'&&navigator.onLine!==false)tryOnline(false)},60000)}
+let tryBusy=false;const STILL_OFF='Still offline. Your saved copy stays on screen.';
+async function tryOnline(manual){
+ if(tryBusy)return;tryBusy=true;
+ try{
+  if(!sb){if(manual||navigator.onLine!==false)location.reload();return}
+  if(await probeDown()){if(manual)toast(STILL_OFF);return}
+  if(user){try{await load();return}catch(err){}}
+  else{const{data}=await sb.auth.getSession();if(data.session)return}
+  /* the connection is back but the sign-in library is still waiting out a failed refresh, so start fresh (the app files are saved, so this is quick) */
+  const n=+(sessionStorage.getItem('sl-offre')||0);
+  if(manual||n<3){sessionStorage.setItem('sl-offre',String(n+1));saveDraftNow();location.reload()}
+ }catch(e){if(manual)toast(STILL_OFF)}
+ finally{tryBusy=false}
+}
+window.addEventListener('online',()=>{if(S.offline)setTimeout(()=>tryOnline(false),1500)});
 
 function analyze(q){
  q=q.trim().replace(/(\d)_(\d)/g,'$1:$2');if(!q)return{refs:[],terms:[]};
@@ -219,7 +304,7 @@ function renderList(){
  renderHint(A);
  const total=S.entries.length;
  $('#count').textContent=S.loaded?(total===1?'1 entry':total+' entries'):'';
- if(!S.loaded){$('#rescount').textContent=S.loadErr?'Your library couldn’t load. Pull down or reopen the app to try again.':'Loading your library…';return}
+ if(!S.loaded){$('#rescount').textContent=S.loadErr==='offline'?'You’re offline, and this phone doesn’t have a saved copy of your library yet. Open the app once with internet, and after that you can read it offline too.':S.loadErr?'Your library couldn’t load. Pull down or reopen the app to try again.':'Loading your library…';return}
  if(!total){
   $('#rescount').textContent='';
   const e=el('div','empty');e.append(el('h2',null,'Your library is empty'),el('p',null,'Add your first sermon or study note, or bring in a backup from your old library with Backup & import.'));
@@ -342,6 +427,7 @@ const FORM=`<form id="ed" novalidate><div class="rhead" style="display:flex"><h2
 const F=id=>document.getElementById(id);
 function readForm(){return{type:F('f-type').value,date:F('f-date').value,title:F('f-title').value,speaker:F('f-speaker').value,passages:F('f-passages').value,tags:F('f-tags').value,body:F('f-body').value,preached:[...document.querySelectorAll('#pr-rows .pr')].map(r=>({date:r.querySelector('input[type=date]').value,place:r.querySelector('input[type=text]').value}))}}
 function openEditor(src,noPush){
+ if(offBlock())return;
  if(!noPush){pushLevel();edFromEntry=!!(src&&src.id&&document.body.classList.contains('reading'))}
  const isEntry=src&&src.id&&byId(src.id)&&src.updated!==undefined;
  S.editing={id:src.id||null};S.openId=src.id||S.openId;
@@ -396,6 +482,7 @@ async function saveEntry(){
  catch(err){b.disabled=false;b.textContent='Save';toast(friendly(err)+' Your draft is kept on this device.')}
 }
 function confirmDelete(e){
+ if(offBlock())return;
  modal(box=>{box.append(el('h2',null,'Delete this entry?'),el('p',null,'“'+(e.title||'Untitled')+'” will be removed from your library. This can’t be undone, so download a backup first if you might want it later.'));
   const a=el('div','acts');a.append(btn('Delete entry','danger',async()=>{closeModal();try{await deleteDoc(e.id);S.openId=null;placeholder();setReading(false);renderAll();toast('Deleted')}catch(err){toast(friendly(err))}}),btn('Keep it','',closeModal));box.append(a)});
 }
@@ -466,7 +553,7 @@ function fromText(name,text){
  return{type:/note/i.test(name)?'note':'sermon',title:title||'Untitled',date:dm?`${dm[1]}-${dm[2]}-${dm[3]}`:'',speaker:'',passages,tags:[],body:text.trim()};
 }
 async function importFiles(files){
- if(!files.length)return;closeModal();let ok=0,bad=0,skipped=0,i=0,upd=0;
+ if(!files.length)return;if(offBlock())return;closeModal();let ok=0,bad=0,skipped=0,i=0,upd=0;
  for(const f of files){
   i++;toast(files.length>1?`Importing ${i} of ${files.length}…`:'Importing…');
   try{let items=[];
@@ -532,6 +619,7 @@ const normBody=t=>String(t||'').toLowerCase().replace(/[#*•\-]/g,' ').replace(
 function findSame(body){const a=normBody(body),b=normBody(String(body).replace(/^\s*#\s+.+\n?/,''));if(b.length<40)return null;return S.entries.find(e=>{const n=normBody(e.body);return n===a||n===b})||null}
 
 function renamePlace(old){
+ if(offBlock())return;
  modal(box=>{box.append(el('h2',null,'Rename this place'),el('p',null,'This changes “'+old+'” on every sermon that lists it. You can also type the name of another place to combine the two.'));
   const inp=el('input');inp.type='text';inp.value=old;inp.autocomplete='off';inp.style.cssText='width:100%;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);margin-top:6px';box.append(inp);
   const a=el('div','acts');a.append(btn('Save new name','main',async()=>{const nw=inp.value.trim().slice(0,120);if(!nw||nw===old){closeModal();return}closeModal();
@@ -640,6 +728,7 @@ function renderUpcoming(){
 }
 function schedPlaces(){const m=new Map();for(const o of (S.placeCounts||new Map()).values())m.set(o.d.toLowerCase(),{d:o.d,n:o.n});for(const x of S.sched)if(x.place){const k=x.place.toLowerCase(),o=m.get(k)||{d:x.place,n:0};o.n++;m.set(k,o)}return[...m.values()].sort((a,b)=>b.n-a.n).slice(0,12)}
 function openSchedEditor(x){
+ if(offBlock())return;
  modal(box=>{
   box.append(el('h2',null,x.id?'Edit this date':'Add a date to preach'));
   const f=el('form');f.noValidate=true;f.className='sform';
@@ -665,10 +754,12 @@ function openSchedEditor(x){
  });
 }
 function confirmSchedDelete(x){
+ if(offBlock())return;
  modal(box=>{box.append(el('h2',null,'Delete this date?'),el('p',null,dayDate(x.date)+(x.place?' at '+x.place:'')+' will come off your schedule. Your sermons and their preaching history stay as they are.'));
   const a=el('div','acts');a.append(btn('Delete date','danger',async()=>{closeModal();try{const{error}=await sb.from('schedule').delete().eq('id',x.id);if(error)throw error;S.sched=S.sched.filter(y=>y.id!==x.id);renderAll();toast('Deleted')}catch(err){toast(friendly(err))}}),btn('Keep it','',closeModal));box.append(a)});
 }
 async function markPreached(x){
+ if(offBlock())return;
  const e=byId(x.sermonId);if(!e)return;
  try{await updateDoc(e.id,{preached:cleanPreached([...preachedList(e),{date:x.date,place:x.place}]),updated:new Date().toISOString()});renderAll();toast('Added to “'+(e.title||'Untitled')+'”')}catch(err){toast(friendly(err))}
 }
@@ -678,7 +769,7 @@ const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notific
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let swReg=null,pushKey=null,pushState='unknown',pushBusy=false;
-async function getReg(){if(swReg)return swReg;await navigator.serviceWorker.register('sw.js');swReg=await navigator.serviceWorker.ready;return swReg}
+async function getReg(){if(swReg)return swReg;await navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});swReg=await navigator.serviceWorker.ready;return swReg}
 async function getKey(){if(pushKey)return pushKey;const{data,error}=await sb.functions.invoke('send-reminders',{body:{action:'key'}});if(error||!data||!data.publicKey)throw error||new Error('no key');return pushKey=data.publicKey}
 const keyBytes=k=>{const t=k.replace(/-/g,'+').replace(/_/g,'/');const s=atob(t+'='.repeat((4-t.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0))};
 const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -691,7 +782,7 @@ async function refreshPush(){
  catch(e){pushState='off';renderPushBox()}
 }
 async function turnOnPush(){
- if(pushBusy)return;pushBusy=true;renderPushBox();
+ if(pushBusy||offBlock())return;pushBusy=true;renderPushBox();
  try{
   const perm=await Notification.requestPermission();
   if(perm!=='granted'){pushState=perm==='denied'?'denied':'off';return}
@@ -703,12 +794,12 @@ async function turnOnPush(){
  finally{pushBusy=false;renderPushBox()}
 }
 async function turnOffPush(){
- if(pushBusy)return;pushBusy=true;renderPushBox();
+ if(pushBusy||offBlock())return;pushBusy=true;renderPushBox();
  try{const reg=await getReg(),sub=await reg.pushManager.getSubscription();if(sub){const ep=sub.endpoint;await sub.unsubscribe();await sb.from('push_subs').delete().eq('endpoint',ep)}pushState='off';toast('Reminders are off for this device')}
  catch(err){toast(friendly(err))}finally{pushBusy=false;renderPushBox()}
 }
 async function testPush(){
- if(pushBusy)return;pushBusy=true;renderPushBox();
+ if(pushBusy||offBlock())return;pushBusy=true;renderPushBox();
  try{const{data,error}=await sb.functions.invoke('send-reminders',{body:{action:'test'}});if(error)throw error;
   toast(data&&data.sent?'Test sent. It should show up in a few seconds.':'No device got it. Try Turn off, then turn reminders on again.')}
  catch(err){toast('The test couldn’t be sent: '+(err&&err.message||err))}finally{pushBusy=false;renderPushBox()}
@@ -734,7 +825,7 @@ function closeModal(){$('#modal')?.remove()}
 function setView(v,noPush){if(v!=='library'&&S.view==='library'&&!noPush)pushLevel();S.view=v;document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));$('#lib').hidden=v!=='library';$('#idx').hidden=v!=='index';$('#up').hidden=v!=='up';if(v==='index')renderIndex();else if(v==='up')renderUpcoming();else renderList()}
 function setQuery(q){S.q=q;S.asWords=false;$('#q').value=q;if(S.view!=='library')setView('library');else renderList();if(!isWide()){setReading(false)}window.scrollTo({top:0,behavior:'smooth'})}
 function clearAll(){S.q='';$('#q').value='';S.type='all';S.book='';S.topic='';S.place='';$('#fplace').value='';$('#fbook').value='';$('#ftopic').value='';document.querySelectorAll('#type button').forEach(b=>b.classList.toggle('on',b.dataset.t==='all'));renderList()}
-function renderAll(){fillFilters();if(S.view==='index')renderIndex();else if(S.view==='up')renderUpcoming();else renderList();renderNext();if(!S.editing)renderReader()}
+function renderAll(){if(user&&S.loaded&&!S.offline)saveSnapSoon();fillFilters();if(S.view==='index')renderIndex();else if(S.view==='up')renderUpcoming();else renderList();renderNext();if(!S.editing)renderReader()}
 function showDraftBar(d){
  const bar=$('#draftbar');bar.textContent='';if(!d||!(d.title||d.body))return;
  const b=el('div','banner');b.append(el('span',null,'You have an unsaved draft'+(d.title?': “'+String(d.title).slice(0,60)+'”':'')+'.'),el('span','sp'));
@@ -783,16 +874,17 @@ function showSignIn(msg){
  });
 }
 function openAccount(){
- modal(box=>{box.append(el('h2',null,'Account'),el('p',null,'Signed in as '+(user?.email||'you')+'.'));
+ modal(box=>{box.append(el('h2',null,'Account'),el('p',null,'Signed in as '+(user?.email||'you')+'.'));if(S.offline)box.append(el('p','hint','You’re offline. This phone is showing the copy it saved'+(S.snapAt?' on '+new Date(S.snapAt).toLocaleString():'')+'.'));
   const a=el('div','acts');
-  a.append(btn('Refresh library','',()=>{closeModal();reload().then(()=>toast('Up to date'))}));
+  a.append(btn('Refresh library','',()=>{closeModal();if(S.offline){tryOnline(true);return}reload().then(()=>{if(!S.offline)toast('Up to date')})}));
   a.append(btn('Change password','',()=>{closeModal();askNewPassword(false)}));
-  a.append(btn('Sign out','danger',async()=>{closeModal();await sb.auth.signOut()}));
+  a.append(btn('Sign out','danger',async()=>{closeModal();await snapClear();if(!sb){try{localStorage.removeItem('sl-auth')}catch(e){}location.reload();return}const{error}=await sb.auth.signOut(S.offline||navigator.onLine===false?{scope:'local'}:undefined);if(error)await sb.auth.signOut({scope:'local'})}));
   a.append(btn('Close','',closeModal));box.append(a);
-  box.append(el('p','hint','On iPhone, open this page in Safari, tap Share, then Add to Home Screen, and it opens full screen like an app.'));box.append(el('p','hint','App version '+APP_VERSION+'. Updates load on their own when you open the app.'));
+  box.append(el('p','hint','On iPhone, open this page in Safari, tap Share, then Add to Home Screen, and it opens full screen like an app.'));box.append(el('p','hint','App version '+APP_VERSION+'. Updates load on their own when you open the app. This phone keeps a copy of your library, so you can read it with no internet.'));
  });
 }
 function askNewPassword(fromLink){
+ if(!fromLink&&offBlock())return;
  modal(box=>{box.append(el('h2',null,fromLink?'Choose a new password':'Change password'),el('p',null,'Use at least 8 characters.'));
   const f=el('form');f.noValidate=true;
   const p1=field(f,'np1','New password','password',{autocomplete:'new-password'});
@@ -823,10 +915,12 @@ function enterApp(){
  const h=decodeURIComponent((location.hash||'').slice(1));if(h&&/^[A-Za-z0-9_-]{1,80}$/.test(h))S.openId=h;
  let local=null;try{local=JSON.parse(localStorage.getItem('sl-draft')||'null')}catch(e){}
  if(local)showDraftBar(local);
- S.loaded=false;renderList();
+ if(!S.offline){S.loaded=false;renderList()}
  const wantUp=/[?&]view=up/.test(location.search);if(wantUp){try{history.replaceState(history.state,'',location.pathname+location.hash)}catch(e){}}
  refreshPush();
- load().then(()=>{if(wantUp)setView('up');if(S.openId&&byId(S.openId))openEntry(S.openId);hideSplash()}).catch(err=>{S.loadErr=true;renderList();hideSplash();toast(friendly(err))});
+ const was=S.openId;
+ load().then(()=>{if(wantUp)setView('up');if(S.openId&&byId(S.openId)&&!S.editing&&(!document.body.classList.contains('reading')||S.openId!==was))openEntry(S.openId);hideSplash()}).catch(err=>{if(goOffline(err))return;S.loadErr=true;renderList();hideSplash();toast(friendly(err))});
+ watchdog();
 }
 
 /* ---------- events ---------- */
@@ -856,10 +950,10 @@ document.addEventListener('keydown',e=>{
  if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||'')&&!document.body.classList.contains('gated')){e.preventDefault();$('#q').focus()}
 });
 matchMedia('(min-width:960px)').addEventListener?.('change',()=>{setReading(!!(S.openId||S.editing))});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&user&&!S.editing&&Date.now()-lastLoad>60000)reload()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(S.offline){tryOnline(false);return}if(user&&!S.editing&&Date.now()-lastLoad>60000)reload()});
 
 /* ---------- updates: the Home Screen app keeps an old copy, so check for a newer one and load it ---------- */
-const APP_VERSION=9;
+const APP_VERSION=10;
 let pendingUpdate=0,updT=0;
 function showSplash(msg){let sp=$('#splash');if(!sp){sp=el('div');sp.id='splash';const i=el('div','sp-in'),im=el('img');im.src='icon-192.png';im.alt='';const d=el('div','sp-dots');d.append(el('span'),el('span'),el('span'));const m=el('div','sp-msg');m.id='splash-msg';i.append(im,el('div','sp-name','Sermons'),d,m);sp.append(i);document.body.append(sp)}
  sp.classList.remove('hide');const m=$('#splash-msg');if(m)m.textContent=msg||''}
@@ -897,17 +991,31 @@ setInterval(()=>{if(document.visibilityState==='visible')checkUpdate()},5*60*100
 /* ---------- start ---------- */
 let entered=false;
 function boot(){
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
  CFG=readCfg();
  if(!CFG){showConnect();return}
- if(!window.supabase?.createClient){gate(g=>g.append(el('h2',null,'Can’t load right now'),el('p',null,'The app needs an internet connection to open. Check your connection and try again.')));return}
+ if(!window.supabase?.createClient){if(storedUid()){startOffline();return}gate(g=>g.append(el('h2',null,'Can’t load right now'),el('p',null,'The app needs an internet connection to open. Check your connection and try again.')));return}
  sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit',storageKey:'sl-auth'}});
  sb.auth.onAuthStateChange((ev,session)=>{
   user=session?.user||null;
   if(ev==='PASSWORD_RECOVERY'&&session)setTimeout(()=>askNewPassword(true),700);
   if(user&&!entered){entered=true;setTimeout(enterApp,0)}
-  else if(!user){entered=false;S.entries=[];S.loaded=false;S.openId=null;S.editing=null;showSignIn(ev==='SIGNED_OUT'?'You’re signed out.':'')}
+  else if(!user){entered=false;
+   if(ev==='SIGNED_OUT'){snapClear();S.offline=false;clearInterval(offTimer);offTimer=0;const ob=$('#offbar');if(ob)ob.textContent='';S.entries=[];S.sched=[];S.loaded=false;S.openId=null;S.editing=null;showSignIn('You’re signed out.')}
+   else noSession();
+  }
  });
- sb.auth.getSession().then(({data})=>{if(!data.session)showSignIn('')}).catch(()=>showSignIn(''));
+ sb.auth.getSession().then(({data})=>{if(!data.session)noSession()}).catch(()=>noSession());
+ if(navigator.onLine===false&&storedUid())startOffline();
+ watchdog();
 }
+/* no session came back: if this phone is still signed in but can't reach Supabase, show the saved copy instead of the sign-in screen */
+async function noSession(){
+ if(user)return;
+ if(storedUid()&&(S.offline||await probeDown())){if(!user)startOffline();return}
+ if(!user&&!S.offline){S.entries=[];S.loaded=false;S.openId=null;S.editing=null;showSignIn('')}
+}
+/* signing in or loading can hang on a weak signal, so after a few seconds check and fall back to the saved copy */
+function watchdog(){setTimeout(async()=>{if(S.loaded||S.offline||!storedUid())return;if(await probeDown()&&!S.loaded)startOffline()},4000)}
 boot();
 }
