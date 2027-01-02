@@ -717,7 +717,7 @@ let showPast=false;
 function renderUpcoming(){
  const box=$('#up');box.textContent='';
  const head=el('div','uphead');head.append(el('h3',null,'Where you’re preaching next'),btn('+ Add a date','main',()=>openSchedEditor({})));box.append(head);
- const pb=el('div');pb.id='pushbox';box.append(pb);renderPushBox();
+ box.append(el('p','hint','Reminders for these dates are under Account at the top.'));
  if(S.schedErr){box.append(el('p','hint','Your schedule couldn’t load. Pull down or reopen the app to try again.'));return}
  const up=upcoming();
  if(!up.length){const em=el('div','empty');em.append(el('p',null,'Nothing scheduled yet. Add the next date you’re booked to preach, even before you’ve picked the sermon.'));box.append(em)}
@@ -808,7 +808,7 @@ function renderPushBox(){
  const box=$('#pushbox');if(!box)return;box.textContent='';
  const p=el('div','banner');p.style.display='block';const a=el('div','chips');
  const say=t=>p.append(el('div',null,t));
- if(pushState==='needs-home')say('Phone reminders work from the Home Screen app. Open Sermons from its Home Screen icon, then turn them on here.');
+ if(pushState==='needs-home')say('Phone reminders work from the Home Screen app. Open Sermons from its Home Screen icon, then turn them on here in Account.');
  else if(pushState==='unsupported')say('This browser can’t show reminders. On iPhone, open Sermons from its Home Screen icon.');
  else if(pushState==='denied')say('Notifications are off for Sermons on this device. You can turn them on in iPhone Settings, under Notifications, then Sermons.');
  else if(pushState==='on'){say('Reminders are on for this device. They come at 8 a.m. on the Monday, Wednesday and Friday before each date.');const t=btn(pushBusy?'Working…':'Send a test','',testPush);t.disabled=pushBusy;a.append(t,btn('Turn off','',turnOffPush))}
@@ -880,6 +880,7 @@ function openAccount(){
   a.append(btn('Change password','',()=>{closeModal();askNewPassword(false)}));
   a.append(btn('Sign out','danger',async()=>{closeModal();await snapClear();if(!sb){try{localStorage.removeItem('sl-auth')}catch(e){}location.reload();return}const{error}=await sb.auth.signOut(S.offline||navigator.onLine===false?{scope:'local'}:undefined);if(error)await sb.auth.signOut({scope:'local'})}));
   a.append(btn('Close','',closeModal));box.append(a);
+  box.append(el('h3',null,'Reminders'));const pb=el('div');pb.id='pushbox';box.append(pb);renderPushBox();refreshPush();
   box.append(el('p','hint','On iPhone, open this page in Safari, tap Share, then Add to Home Screen, and it opens full screen like an app.'));box.append(el('p','hint','App version '+APP_VERSION+'. Updates load on their own when you open the app. This phone keeps a copy of your library, so you can read it with no internet.'));
  });
 }
@@ -953,7 +954,7 @@ matchMedia('(min-width:960px)').addEventListener?.('change',()=>{setReading(!!(S
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(S.offline){tryOnline(false);return}if(user&&!S.editing&&Date.now()-lastLoad>60000)reload()});
 
 /* ---------- updates: the Home Screen app keeps an old copy, so check for a newer one and load it ---------- */
-const APP_VERSION=10;
+const APP_VERSION=11;
 let pendingUpdate=0,updT=0;
 function showSplash(msg){let sp=$('#splash');if(!sp){sp=el('div');sp.id='splash';const i=el('div','sp-in'),im=el('img');im.src='icon-192.png';im.alt='';const d=el('div','sp-dots');d.append(el('span'),el('span'),el('span'));const m=el('div','sp-msg');m.id='splash-msg';i.append(im,el('div','sp-name','Sermons'),d,m);sp.append(i);document.body.append(sp)}
  sp.classList.remove('hide');const m=$('#splash-msg');if(m)m.textContent=msg||''}
